@@ -1,226 +1,260 @@
 local Github = require("./github")
 local U = require("./ui")
-local Git = require("@ds/git")
-local Progress = require("@ds/progress")
 local Select = require("@ds/select")
+local Tabs = require("@ds/tabs")
 local Text = require("@ds/text")
+local Status = require("@ds/status")
 
-local function elapsed(from, to)
+local function duration(from, to)
 	local start = U.date(from)
-	if not start then return 0 end
-	return math.max(0, (U.date(to) or os.time(os.date("!*t"))) - start)
-end
-
-local function duration(seconds)
+	if not start then return "" end
+	local seconds = math.max(0, (U.date(to) or os.time(os.date("!*t"))) - start)
 	if seconds >= 3600 then return string.format("%dh %02dm", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60)) end
 	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
-local function runId(check)
+local function workflow(check)
 	local run = check.checkSuite and check.checkSuite.workflowRun
-	if not run then return nil end
+	return if run and run.workflow then run.workflow.name else "Other checks"
+end
+
+local function jobId(check)
+	if not (check.checkSuite and check.checkSuite.workflowRun) then return nil end
 	return string.match(check.detailsUrl or "", "/jobs?/(%d+)") or (check.databaseId and tostring(check.databaseId))
 end
 
-local function inspect(s, check, cache, logs)
-	local pr = s.pr
-	local id = runId(check)
-	ui.task(function()
-		if logs then
-			local ok, raw = pcall(s.api.log, pr.ref, id)
-			if ok then
-				local list, count = {}, 0
-				for line in string.gmatch(string.sub(raw, -80000), "[^\r\n]+") do
-					count += 1
-					table.insert(list, string.sub(string.gsub(line, "^%d%d%d%d%-%S+Z ", ""), 1, 480))
-				end
-				cache.log = {}
-				for i = math.max(1, count - 99), count do table.insert(cache.log, list[i]) end
-				cache.logError = nil
-			else
-				cache.logError = Github.reason(raw)
-			end
-			cache.loadingLog = false
-		else
-			if check.annotations and check.annotations.totalCount > 0 and check.databaseId then
-				local ok, notes = pcall(s.api.annotations, pr.ref, check.databaseId)
-				if ok then cache.notes = notes else cache.noteError = Github.reason(notes) end
-			end
-			if id then
-				local ok, job = pcall(s.api.job, pr.ref, id)
-				if ok then cache.job = job else cache.jobError = Github.reason(job) end
-			end
-			cache.pending = false
-		end
-		if s.pr == pr and s.pr.checks[s.check] == check and s.section == "Checks" then s.refresh() end
-	end)
+local function symbol(phase)
+	if phase == "failed" then return U.icon("close-circle", "$danger") end
+	if phase == "passed" then return U.icon("check-circle", "$success") end
+	if phase == "running" then return Status.Spinner { size = 15, ink = "$warning" } end
+	return U.icon("minus", "$text.tertiary")
 end
 
 local function annotation(s, note, i)
 	local path, line = note.path or "", note.start_line
-	local index = s.fileFor(path)
-	local canJump = line and path ~= ".github" and (not s.filesLoaded or (index and s.anchor(s.files[index], line, "RIGHT")))
+	local linked = path ~= "" and path ~= ".github"
 	local label = if line then `{path}:{line}` else path
-	local title = note.title
-	local level = note.annotation_level
+	local title, level = note.title, note.annotation_level
 	return U.card(
 		U.row(
 			U.badge(if level == "failure" then "Failure" elseif level == "warning" then "Warning" else "Notice", if level == "failure" then "danger" elseif level == "warning" then "warning" else "info"),
-			if path ~= ".github" then U.mono(label) else nil,
-			if canJump then U.button("Open line", function() s.jump(path, line) end, "secondary", "annotation-" .. i)
-			elseif note.blob_href and path ~= ".github" then U.action("arrow-up-right", "View source on GitHub", function() s.zeron.open_url(note.blob_href) end) else nil
+			if linked then U.mono(label) else nil,
+			if linked and line and (not s.pr.index.complete or s.fileFor(path)) then U.button("Open line", function() s.jump(path, line) end, "ghost", "annotation-" .. i)
+			elseif linked and note.blob_href then U.action("arrow-up-right", "View source on GitHub", function() s.zeron.open_url(note.blob_href) end) else nil
 		),
 		if title and title ~= "" and not string.match(title, "^%.github#L") then U.label(title) else nil,
-		Text { string.sub(note.message or "", 1, 3500), wrap = true, style = "caption", tone = "secondary" }
+		Text { note.message or "", wrap = true, style = "caption", tone = "secondary" }
 	)
 end
 
-local function steps(s, job)
-	local list = {}
-	local total = math.max(1, elapsed(job.started_at, job.completed_at))
-	for _, step in job.steps or {} do
-		local took = elapsed(step.started_at, step.completed_at)
-		local phase = Github.status({ status = string.upper(step.status or ""), conclusion = if step.conclusion then string.upper(step.conclusion) else nil })
-		local failed = phase == "failed"
-		local color = if failed then "$danger" elseif phase == "passed" then "$success" else "$text.tertiary"
-		local symbol = if failed then "close-circle" elseif phase == "passed" then "check-circle" elseif phase == "running" then "clock-circle" else "minus"
-		table.insert(list, ui.row {
-			w_full = true, items = "center", gap = "$space.3", py = "$space.1",
-			U.icon(symbol, color),
-			Text { step.name, min_w = 0, grow = 1, basis = 0, style = "caption", tone = if failed then "danger" else "primary", wrap = true },
-			if not s.tiny then Progress.ProgressBar {
-				w = if s.narrow then 52 else 104, value = function() return math.min(1, took / total) end,
-				tone = if failed then "danger" else "neutral", size = "thin", label = step.name,
-			} else nil,
-			U.mono(duration(took)),
-		})
+local function notes(s, check, cache)
+	local pr, number = s.pr, check.databaseId
+	local key = "notes-" .. number
+	local count = check.annotations.totalCount
+	local function load()
+		local page = cache.notePage + 1
+		local result = s.api.annotations(pr.ref, number, page)
+		if cache.notePage >= page then return end
+		for _, item in result do table.insert(cache.notes, item) end
+		cache.notePage = page
+		cache.last = #result < 10 or #cache.notes >= count
 	end
-	return ui.column { w_full = true, gap = "$space.1", table.unpack(list) }
+	local rows = {}
+	if cache.notePage == 0 then return U.wait(s, key, "Reading annotations", load) end
+	for i, note in cache.notes do table.insert(rows, annotation(s, note, i)) end
+	if not cache.last then table.insert(rows, U.more(s, key, "More annotations", load)) end
+	return U.col(table.unpack(rows))
+end
+
+local function output(line, i)
+	local failure = string.match(line, "^##%[error%]") or string.match(line, "^Error:")
+	local command = string.match(line, "^##%[group%]") or string.match(line, "^%[command%]")
+	local text = string.gsub(line, "^##%[group%]", "")
+	text = string.gsub(text, "^##%[error%]", "Error: ")
+	return ui.row {
+		w_full = true, items = "start", px = "$space.3", py = "$space.1", gap = "$space.3",
+		bg = "$surface.raised", border_sides = if failure then { 0, 0, 0, 2 } else nil, border_color = "$danger",
+		Text { tostring(i), style = "mono", tone = "tertiary", align = "right", w = 38, shrink = 0 },
+		Text { text, style = "mono", tone = if failure then "danger" elseif command then "primary" else "secondary",
+			wrap = true, grow = 1, basis = 0, min_w = 0, selectable = true },
+	}
+end
+
+local function steps(s, cache)
+	local pr, job = s.pr, cache.job
+	local blocks, total = {}, 0
+	for _, step in job.steps do
+		local key = `{job.id}-{step.number}`
+		local open = s.expandedSteps[key]
+		local phase = Github.status({ status = string.upper(step.status), conclusion = step.conclusion and string.upper(step.conclusion) })
+		local log = cache.logs[step.number]
+		local extra = if open then math.max(1, if log then #log else 0) else 0
+		table.insert(blocks, { first = total + 1, last = total + 1 + extra, step = step, key = key, open = open, phase = phase, log = log })
+		total += 1 + extra
+	end
+	local function row(i)
+		for _, b in blocks do
+			if i > b.last then continue end
+			local step = b.step
+			if i == b.first then
+				local function toggle()
+					s.expandedSteps[b.key] = not b.open
+					s.refresh()
+				end
+				return ui.column {
+					w_full = true, shrink = 0,
+					U.item("step-" .. step.number, (if b.open then "Collapse " else "Expand ") .. step.name, b.open == true, toggle,
+						ui.row { w_full = true, items = "center", gap = "$space.3", py = "$space.1",
+							U.icon(if b.open then "alt-arrow-down" else "alt-arrow-right"), symbol(b.phase),
+							Text { step.name, min_w = 0, grow = 1, basis = 0, tone = if b.phase == "failed" then "danger" else "primary", wrap = true },
+							U.mono(if b.phase == "skipped" then "Skipped" else duration(step.started_at, step.completed_at)),
+						}),
+					U.line(),
+				}
+			end
+			if b.phase == "skipped" then return U.pad(U.hint("This step was skipped."), true) end
+			if step.status ~= "completed" then return U.pad(U.hint("Refresh after this step finishes to read its log."), true) end
+			if not b.log then
+				return U.wait(s, "log-" .. b.key, "Reading step log", function()
+					cache.logs[step.number] = s.api.stepLog(pr.ref, job.id, step.number)
+				end)
+			end
+			if #b.log == 0 then return U.pad(U.hint("This step produced no output."), true) end
+			return output(b.log[i - b.first], i - b.first)
+		end
+		return ui.div {}
+	end
+	return ui.list {
+		id = "check-details", grow = 1, basis = 0, min_h = 0, w_full = true, offset = s.stepOffset,
+		measured = true, height = 36, count = total, overscan = 2, ahead = 0, row = row,
+	}
 end
 
 local function detail(s, check)
-	local pr = s.pr
-	local cache = s.jobs[check.id]
-	local id = runId(check)
+	local pr, id = s.pr, jobId(check)
+	local cache = pr.jobs[check.id]
 	if not cache then
-		cache = { notes = {}, pending = id ~= nil or (check.annotations and check.annotations.totalCount > 0) }
-		s.jobs[check.id] = cache
-		if cache.pending then
-			ui.after(0, function() inspect(s, check, cache, false) end)
-		end
+		cache = { logs = {}, notes = {}, notePage = 0 }
+		pr.jobs[check.id] = cache
 	end
-	local job = cache.job
 	local url = check.detailsUrl or check.targetUrl or check.url
-	local took = elapsed(check.startedAt, check.completedAt)
-	local flow = check.checkSuite and check.checkSuite.workflowRun
-	local name = flow and flow.workflow and flow.workflow.name
-	local details = {
-		U.row(U.title(check.name or check.context), U.space(),
-			if url then U.action("arrow-up-right", "Open check on GitHub", function() s.zeron.open_url(url) end, "open-check") else nil),
-		U.row(U.checkBadge(check), U.badge(if check.isRequired then "Required" else "Optional"),
-			if check.startedAt then U.mono(duration(took)) else nil,
-			U.mono(string.sub(pr.headRefOid, 1, 7))),
-	}
-	if name then table.insert(details, U.hint(`{name}{if job and job.run_attempt then " · Attempt " .. job.run_attempt else ""}`)) end
-	if check.description then table.insert(details, U.hint(check.description)) end
-	if cache.pending then table.insert(details, U.loading("Loading check details")) end
-	if cache.noteError then table.insert(details, U.hint(cache.noteError, "danger")) end
-	if #cache.notes > 0 then
-		local count = check.annotations.totalCount
-		table.insert(details, U.row(U.label("Annotations"), U.badge(tostring(count))))
-		for i, note in cache.notes do
-			if i > 20 then break end
-			table.insert(details, annotation(s, note, i))
-		end
-		if count > 20 then table.insert(details, U.hint(`Showing 20 of {count}. Open the check on GitHub for all annotations.`)) end
-	end
-	if cache.jobError then table.insert(details, U.hint(cache.jobError, "danger")) end
+	local count = check.annotations and check.annotations.totalCount or 0
+	local key = "annotations-" .. check.id
+	local showNotes = s.expandedSteps[key] or (not id and count > 0)
 	local function toggle()
-		cache.visible = not cache.visible
-		if cache.visible and not cache.log and not cache.loadingLog then
-			cache.loadingLog = true
-			inspect(s, check, cache, true)
-		end
+		s.expandedSteps[key] = not showNotes
 		s.refresh()
 	end
-	if job then
-		local anySteps = job.steps and #job.steps > 0
-		table.insert(details, U.line())
-		table.insert(details, U.row(U.label(if anySteps then "Job steps" else "No steps reported"), U.space(),
-			U.button(if cache.visible then "Hide log" else "Show log", toggle, "secondary", "check-log")))
-		if anySteps then table.insert(details, steps(s, job)) end
-		if cache.visible then
-			if cache.loadingLog then table.insert(details, U.loading("Reading job log"))
-			elseif cache.logError then table.insert(details, U.hint(cache.logError, "danger"))
-			elseif cache.log and #cache.log > 0 then
-				table.insert(details, U.hint(`Last {#cache.log} log lines`))
-				table.insert(details, Git.log(cache.log))
-			else table.insert(details, U.hint("No log output yet.")) end
+	local function body()
+		if showNotes then return U.scroll(U.pad(notes(s, check, cache), s.narrow), "annotations") end
+		if not id then return U.empty("No job steps", check.description or "Open this check on GitHub for provider details.") end
+		if not cache.job then
+			return U.wait(s, "job-" .. id, "Reading job steps", function() cache.job = s.api.job(pr.ref, id) end)
 		end
-	elseif not cache.pending and not cache.jobError and #cache.notes == 0 and not check.description then
-		table.insert(details, U.hint("This provider did not report job steps or annotations."))
+		if not cache.job.steps or #cache.job.steps == 0 then return U.empty("No steps reported") end
+		return steps(s, cache)
 	end
-	return ui.column { w_full = true, gap = "$space.3", table.unpack(details) }
+	local job = cache.job
+	return ui.column {
+		grow = 1, basis = 0, min_w = 0, min_h = 0, w_full = s.narrow,
+		ui.column { w_full = true, shrink = 0, gap = "$space.2", p = if s.narrow then "$space.3" else "$space.5",
+			U.row(U.hint(workflow(check)), if job and job.run_attempt then U.hint("· Attempt " .. job.run_attempt) else nil,
+				U.space(), if url then U.action("arrow-up-right", "Open check on GitHub", function() s.zeron.open_url(url) end, "open-check") else nil),
+			U.title(check.name or check.context),
+			U.row(U.checkBadge(check), if check.isRequired then U.badge("Required") else U.hint("Optional"),
+				if check.startedAt then U.mono(duration(check.startedAt, check.completedAt)) else nil,
+				U.space(), if count > 0 and id then U.button(if showNotes then "Job steps" else `Annotations · {count}`, toggle, "secondary", "annotations-toggle") else nil),
+		},
+		U.line(), body(),
+	}
 end
 
 return function(s)
-	local checks = s.pr.checks
+	local pr = s.pr
+	local checks = pr.checks
 	if #checks == 0 then return U.empty("No checks reported", "Refresh to check for new results.") end
-	local total = { failed = 0, passed = 0, running = 0, skipped = 0 }
-	local options, items, required = {}, {}, 0
+	local totals = { failed = 0, passed = 0, running = 0, skipped = 0 }
+	local options, required, groups, byName = {}, 0, {}, {}
+	local selected
 	for i, check in checks do
 		if check.isRequired then required += 1 end
-		if s.checkScope == "All" or check.isRequired then
-			local status = Github.status(check)
-			total[status] += 1
-			table.insert(options, { value = i, label = (check.name or check.context) .. " · " .. status })
+		if s.checkScope == "Required" and not check.isRequired then continue end
+		local phase, name = Github.status(check), workflow(check)
+		totals[phase] += 1
+		if check.id == s.checkId or (s.checkRun and check.databaseId == s.checkRun) then selected = i end
+		if not byName[name] then
+			byName[name] = { name = name, jobs = {} }
+			table.insert(groups, byName[name])
 		end
+		table.insert(byName[name].jobs, i)
+		table.insert(options, { value = i, label = (check.name or check.context) .. " · " .. phase })
 	end
-	if not checks[s.check] or (s.checkScope == "Required" and not checks[s.check].isRequired) then s.check = if options[1] then options[1].value else 1 end
-	local selected = ui.use_state(s.check)
-	local function choose(value)
-		s.check = value
+	if not selected and s.checkRun and pr.moreChecks then
+		return U.wait(s, "checks", "Locating check", function() s.api.checks(pr) end)
+	end
+	s.check = selected or (options[1] and options[1].value) or 1
+	s.checkId, s.checkRun = checks[s.check].id, nil
+	local function choose(i)
+		s.checkId = checks[i].id
+		s.stepOffset:set(0)
 		s.refresh()
 	end
-	local function scope()
-		s.checkScope = if s.checkScope == "All" then "Required" else "All"
+	local function filter(key)
+		s.checkScope = key
+		s.checksOffset:set(0)
+		s.stepOffset:set(0)
 		s.refresh()
 	end
-	local bar = U.row(
-		U.badge(`{total.failed} failed`, if total.failed > 0 then "danger" else "neutral"),
-		if total.running > 0 then U.badge(`{total.running} running`, "warning") else nil,
-		U.badge(`{total.passed} passed`, "success"),
-		if total.skipped > 0 then U.hint(`{total.skipped} skipped`) else nil,
+	local function more()
+		return U.more(s, "checks", "More checks", function() s.api.checks(pr) end)
+	end
+	local summary = U.row(
+		if totals.failed > 0 then symbol("failed") else nil, if totals.failed > 0 then U.label(`{totals.failed} failed`) else nil,
+		if totals.running > 0 then symbol("running") else nil, if totals.running > 0 then U.label(`{totals.running} running`) else nil,
+		if totals.passed > 0 then symbol("passed") else nil, if totals.passed > 0 then U.label(`{totals.passed} passed`) else nil,
+		if totals.skipped > 0 then U.hint(`{totals.skipped} skipped`) else nil,
 		U.space(),
-		if required > 0 or s.checkScope == "Required" then U.button(if s.checkScope == "All" then `Required only · {required}` else `All checks · {#checks}`, scope, "secondary", "check-filter") else nil
+		if required > 0 or s.checkScope == "Required" then Tabs {
+			value = ui.use_state(s.checkScope), label = "Check filter", size = "sm", look = "pill", on_change = filter,
+			options = { { value = "All", label = "All", count = #checks }, { value = "Required", label = "Required", count = required } },
+		} else nil
 	)
-	local top = U.pad(bar, true)
-	if #options == 0 then return U.col(top, U.empty("No required checks")) end
-	local body = detail(s, checks[s.check])
-	if s.narrow then
-		return ui.column { w_full = true, grow = 1, basis = 0, min_h = 0, top, U.line(),
-			U.scroll(U.pad(U.col(Select { name = "Check", options = options, value = selected, size = "sm", w_full = true, on_change = choose }, body), true), "check-details") }
-	end
-	local last
-	for _, option in options do
-		local i = option.value
-		local check = checks[i]
-		local status = Github.status(check)
-		if last ~= status then
-			local heading = ({ failed = "Failed", passed = "Passed", skipped = "Skipped", running = "In progress" })[status]
-			table.insert(items, ui.row { px = "$space.3", pt = "$space.3", pb = "$space.1", gap = "$space.2", U.label(heading), U.badge(tostring(total[status])) })
-			last = status
+	local function jobs()
+		local rows = {}
+		for _, group in groups do
+			table.insert(rows, group.name)
+			for _, i in group.jobs do table.insert(rows, i) end
 		end
-		table.insert(items, U.item("check-" .. i, option.label, s.check == i, function() choose(i) end,
-			ui.column { w_full = true, gap = "$space.1",
-				Text { check.name or check.context, truncate = true, w_full = true, weight = "$font.weight.medium" },
-				U.row(U.hint(if check.isRequired then "Required" else "Optional", if status == "failed" and check.isRequired then "danger" else "tertiary"),
-					U.space(), if check.startedAt then U.hint(duration(elapsed(check.startedAt, check.completedAt))) else nil) }))
+		return ui.column {
+			w = U.railWidth, shrink = 0, h_full = true, border_sides = { 0, 1, 0, 0 }, border_color = "$border.subtle",
+			ui.list {
+				id = "check-list", w_full = true, grow = 1, min_h = 0, basis = 0, measured = true, height = 38, offset = s.checksOffset,
+				count = #rows + (if pr.moreChecks then 1 else 0), overscan = 2, ahead = 0,
+				row = function(n)
+					local i = rows[n]
+					if not i then return U.pad(more(), true) end
+					if type(i) == "string" then
+						return ui.row { w_full = true, px = "$space.3", pt = "$space.4", pb = "$space.2",
+							Text { i, style = "caption", tone = "secondary", weight = "$font.weight.medium", wrap = true, min_w = 0 } }
+					end
+					local check = checks[i]
+					local phase, name = Github.status(check), check.name or check.context
+					return U.item("check-" .. i, name, s.check == i, function() choose(i) end,
+						ui.row { w_full = true, gap = "$space.2", items = "center",
+							symbol(phase), Text { name, min_w = 0, grow = 1, basis = 0, wrap = true, style = "caption", tone = if phase == "skipped" then "tertiary" else "primary" },
+							if check.startedAt and phase ~= "skipped" then U.hint(duration(check.startedAt, check.completedAt), "tertiary") else nil,
+						})
+				end,
+			},
+		}
 	end
-	return ui.column { w_full = true, grow = 1, min_h = 0, top, U.line(),
-		ui.row { w_full = true, grow = 1, basis = 0, min_h = 0,
-			ui.column { w = if s.wide then 292 else 232, shrink = 0, h_full = true, bg = "$surface.raised",
-				U.scroll(ui.column { w_full = true, pb = "$space.4", table.unpack(items) }, "check-list") },
-			ui.column { grow = 1, min_w = 0, basis = 0, U.scroll(U.pad(body), "check-details") },
-		} }
+	local picker = if #options > 0 and s.narrow then Select { name = "Check", options = options, value = ui.use_state(s.check), size = "sm", w_full = true, on_change = choose } else nil
+	return ui.column {
+		w_full = true, grow = 1, min_h = 0, basis = 0,
+		U.pad(U.col(summary, picker, if pr.moreChecks and s.narrow then more() else nil), true), U.line(),
+		ui.row { w_full = true, grow = 1, min_h = 0, basis = 0,
+			if not s.narrow then jobs() else nil,
+			if #options == 0 then U.empty("No required checks") else detail(s, checks[s.check]),
+		},
+	}
 end

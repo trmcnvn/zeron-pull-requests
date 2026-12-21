@@ -1,68 +1,75 @@
 local Git = require("@ds/git")
-local Select = require("@ds/select")
+local FileTree = require("@ds/file_tree")
 local Checkbox = require("@ds/checkbox")
-local Text = require("@ds/text")
 local U = require("./ui")
 local Review = require("./review")
 local Threads = require("./threads")
 
-local function files(s)
-	local rows, folder, count, threads = {}, nil, 0, {}
-	for _, t in s.pr.threads do
-		if not t.isResolved then threads[t.path] = (threads[t.path] or 0) + 1 end
+local function model(index)
+	if index.model then return index.model end
+	local tree = FileTree.model("Changed files")
+	local function folder(path)
+		if not path then return 0 end
+		if tree.by_path[path] then return tree.by_path[path] end
+		local parent, name = string.match(path, "^(.+)/([^/]+)$")
+		return FileTree.add(tree, folder(parent), name or path, true)
 	end
-	for i, file in s.files do
-		local path = file.filename
-		local parent = string.match(path, "^(.+)/") or ""
-		if parent ~= folder then
-			folder = parent
-			if folder ~= "" then
-				table.insert(rows, ui.row { w_full = true, px = "$space.3", pt = "$space.3", pb = "$space.1", gap = "$space.2",
-					U.icon("folder"), U.ell(folder) })
-			end
-		end
-		local seen = s.viewed[path]
-		if seen then count += 1 end
-		table.insert(rows, U.item("file-" .. i, path, s.file == i, function() s.jump(path) end,
-			ui.column { w_full = true, gap = "$space.1",
-				ui.row { w_full = true, gap = "$space.2", items = "center",
-					if seen then U.icon("check-circle", "$zeron.diff.added") else U.icon("file-code"), U.ell(string.match(path, "[^/]+$"), true) },
-				ui.row { w_full = true, pl = "$space.5", gap = "$space.2", items = "center",
-					U.stat(file), if threads[path] then U.badge(tostring(threads[path]), "warning", "chat-round-line") else nil },
-			}))
+	for _, file in index.files do
+		local parent, name = string.match(file.filename, "^(.+)/([^/]+)$")
+		local status = if file.status == "removed" then "deleted" elseif file.status == "copied" then "added" else file.status
+		FileTree.add(tree, folder(parent), name or file.filename, false, status)
 	end
-	return ui.column { w = 252, h_full = true, shrink = 0, bg = "$surface.raised",
-		U.pad(U.row(U.label("Files"), U.space(), U.hint(`{count} of {#s.files} viewed`)), true), U.line(),
-		U.scroll(ui.column { w_full = true, pb = "$space.4", table.unpack(rows) }, "files", s.fileOffset) }
+	index.model = FileTree.finish(tree)
+	return index.model
 end
 
-local function picker(s)
-	local options = {}
-	for i, file in s.files do
-		table.insert(options, { value = i, label = file.filename, icon = if s.viewed[file.filename] then "check-circle" else "file-code" })
+local function tree(s, file)
+	local pr = s.pr
+	local function open(path)
+		s.treeOpen = false
+		s.jump(path)
 	end
-	return Select {
-		name = "Changed file", value = ui.use_state(s.file), options = options, w_full = true, size = "sm",
-		on_change = function(i) s.jump(s.files[i].filename) end,
+	local seen = 0
+	for _ in s.viewed do seen += 1 end
+	return ui.column {
+		w = if not s.narrow then U.railWidth else nil, w_full = s.narrow, h_full = true, shrink = 0,
+		border_sides = { 0, 1, 0, 0 }, border_color = "$border.subtle",
+		U.pad(U.row(U.label("Files"), U.space(), U.hint(`{seen} of {pr.changedFiles} viewed`),
+			U.action("alt-arrow-left", "Hide file tree", function() s.treeHidden, s.treeOpen = true, false s.refresh() end, "hide-tree")), true),
+		FileTree {
+			id = "changed-files", w_full = true, grow = 1, min_h = 0, basis = 0, model = model(pr.index),
+			active = ui.use_state(file.filename), filter = s.filterFiles, offset = s.fileOffset, folds = s.folders,
+			reveal = ui.use_state(if s.revealFile then file.filename else nil), on_open = open,
+		},
+		if pr.index.cursor then U.pad(U.more(s, "paths", `Load more files · {#s.files} of {pr.changedFiles}`, function() s.api.paths(pr) end), true) else nil,
 	}
 end
 
-local function toolbar(s, file, tree, total, split)
+local function toolbar(s, file, showTree, split)
+	local pr = s.pr
 	local path = file.filename
 	local function move(by)
 		local target = s.files[s.file + by]
-		if target then s.jump(target.filename) end
-	end
-	local function page(by)
-		s.chunk += by
-		s.drawer, s.line = nil, nil
-		s.diffOffset:set(0)
-		s.refresh()
+		if target then s.jump(target.filename)
+		elseif by == 1 and pr.index.cursor then
+			local n = s.file + 1
+			s.request("paths", function()
+				s.api.paths(pr)
+				if s.pr == pr and s.file + 1 == n and s.files[n] then s.jump(s.files[n].filename) end
+			end)
+		end
 	end
 	local function toggleView(value)
 		s.viewed[path] = if value then true else nil
 		s.viewVersion += 1
-		s.storage.viewed(s.ref.url):set({ head = s.pr.headRefOid, base = s.pr.baseRefOid, files = s.viewed, version = s.viewVersion })
+		s.storage.viewed(s.ref.url):set({ head = pr.headRefOid, base = pr.baseRefOid, files = s.viewed, version = s.viewVersion })
+		s.refresh()
+	end
+	local function openFile()
+		s.zeron.open_url(file.blob_url or (pr.url .. "/files"))
+	end
+	local function show()
+		s.treeHidden, s.treeOpen, s.revealFile = false, true, true
 		s.refresh()
 	end
 	local function toggleSplit()
@@ -73,33 +80,29 @@ local function toolbar(s, file, tree, total, split)
 		s.raw = not s.raw
 		s.refresh()
 	end
-	local function openFile()
-		s.zeron.open_url(file.blob_url or (s.pr.url .. "/files"))
-	end
-	local status = if file.status == "modified" then nil else U.badge(file.status)
-	local controls = U.row(
-		if tree then U.ell(path, true) else nil, status, U.stat(file),
-		if not tree then U.space() else nil,
-		Checkbox { name = "Mark file viewed", label = "Viewed", value = function() return s.viewed[path] == true end, on_change = toggleView },
-		if not s.narrow and not s.raw then U.button(if split then "Unified" else "Split", toggleSplit, "secondary", "split-diff") else nil,
-		if file.patch and file.patch ~= "" then U.action(if s.raw then "file-diff" else "document", if s.raw then "Show highlighted diff" else "Select patch text", raw, "patch-text") else nil,
-		U.action("alt-arrow-left", "Previous file", function() move(-1) end, "previous-file", s.file <= 1),
-		U.action("alt-arrow-right", "Next file", function() move(1) end, "next-file", s.file >= #s.files),
-		U.action("arrow-up-right", "Open file on GitHub", openFile, "file-external")
-	)
-	return ui.column { w_full = true, shrink = 0, gap = "$space.2", p = "$space.3",
-		if not tree then picker(s) else nil,
-		controls,
+	return ui.column {
+		w_full = true, gap = "$space.1", p = "$space.3", shrink = 0,
+		U.row(
+			if not showTree then U.action("folder-with-files", "Show file tree", show, "show-tree") else nil,
+			U.ell(path, true),
+			if #s.drafts > 0 then U.button(`Pending · {#s.drafts}`, function() s.go("Review") end, "secondary", "pending-review") else nil,
+			U.action("alt-arrow-left", "Previous file", function() move(-1) end, "previous-file", s.file <= 1),
+			U.action("alt-arrow-right", "Next file", function() move(1) end, "next-file", s.file >= #s.files and not pr.index.cursor),
+			U.action("arrow-up-right", "Open file on GitHub", openFile, "file-external")
+		),
+		if file.additions then U.row(
+			if file.status ~= "modified" then U.badge(file.status) else nil, U.stat(file), U.space(),
+			Checkbox { name = "Mark file viewed", label = "Viewed", value = function() return s.viewed[path] == true end, on_change = toggleView },
+			if not s.narrow and not s.raw then U.button(if split then "Unified" else "Split", toggleSplit, "secondary", "split-diff") else nil,
+			if file.patch and file.patch ~= "" then U.action(if s.raw then "file-diff" else "document", if s.raw then "Show highlighted diff" else "Select patch text", raw, "patch-text") else nil
+		) else nil,
 		if file.previous_filename then U.hint("Renamed from " .. file.previous_filename) else nil,
-		if s.raw then U.row(U.label("Patch text"), U.space(), U.button("Back to diff", raw, "secondary", "back-diff"))
-		elseif total > 1 then U.row(U.hint(`Part {s.chunk + 1} of {total}`), U.space(),
-			U.action("alt-arrow-up", "Previous part", function() page(-1) end, "prev-part", s.chunk == 0),
-			U.action("alt-arrow-down", "Next part", function() page(1) end, "next-part", s.chunk + 1 >= total)) else nil,
-		if #s.files < s.pr.changedFiles then U.hint(`GitHub returned {#s.files} of {s.pr.changedFiles} files.`, "warning") else nil,
+		if s.raw then U.row(U.label("Patch text"), U.space(), U.button("Back to diff", raw, "secondary", "back-diff")) else nil,
+		if s.requests.paths and not showTree then U.wait(s, "paths", "Reading file names", function() s.api.paths(pr) end) else nil,
 	}
 end
 
-local function inspector(s, file)
+local function editor(s, file)
 	local drawer = s.drawer
 	if not drawer then return nil end
 	local function close()
@@ -110,10 +113,9 @@ local function inspector(s, file)
 	for _, t in s.pr.threads do
 		if drawer.thread == t.id then
 			return U.col(
-				U.row(U.label(if t.isOutdated then "Original thread" elseif t.line then `Line {t.line}` else "File comment"), U.space(),
+				U.row(U.label(Threads.location(t)), U.space(),
 					U.button("Comments", function() s.discuss(t) end, "ghost", "all-comments"),
 					U.action("close", "Close thread", close, "close-thread")),
-				if t.isOutdated then U.hint("This comment refers to an earlier revision.") else nil,
 				Threads.discussion(s, t, true)
 			)
 		end
@@ -121,129 +123,189 @@ local function inspector(s, file)
 	return nil
 end
 
-local function diff(s, file, split, drawer)
-	if s.raw and file.patch then
-		return U.scroll(U.pad(U.mono(file.patch, "primary"), true), "plain-patch")
-	end
+local function diff(s, file, split)
+	if s.raw and file.patch then return U.scroll(U.pad(U.mono(file.patch, "primary"), true), "plain-patch") end
 	local lines = s.lines(file)
-	local runs = Git.highlight(lines, file.filename) or {}
-	local from = s.chunk * s.partSize
-	local part = {}
-	for n = from + 1, math.min(from + s.partSize, #lines) do table.insert(part, lines[n]) end
-	local anchor = s.anchor(file, s.line, s.side)
-	local frame
-	local focused = false
-	local function reveal(_, el)
-		ui.after(0, function()
-			if not focused and el.y and frame and frame.y and frame.height then
-				focused = true
-				local y = s.diffOffset:peek() + el.y - frame.y - math.min(128, frame.height * 0.25)
-				s.diffOffset:set(math.max(0, y))
-			end
-		end)
+	if #lines == 0 then
+		return U.empty("No text diff available", "GitHub omits the patch for some binary, large or renamed files.",
+			U.button("Open changes on GitHub", function() s.zeron.open_url(s.pr.url .. "/files") end))
 	end
-	local marks, drafts = {}, {}
+	local runs = Git.highlight(lines, file.filename) or {}
+	local pairs = if split then Git.pairs(lines) else nil
+	local anchor = s.anchor(file, s.line, s.side)
+	local first = s.drawer and s.anchor(file, s.drawer.start_line, s.drawer.start_side) or anchor
+	local marks = {}
 	local function attach(index, item)
 		if not index then return end
 		marks[index] = marks[index] or {}
 		table.insert(marks[index], item)
 	end
 	for _, t in s.pr.threads do
-		if t.path == file.filename and not t.isOutdated then
-			attach(s.anchor(file, t.line, t.diffSide), { thread = t })
-		end
+		if t.path == file.filename and not t.isOutdated then attach(s.anchor(file, t.line, t.diffSide), { thread = t }) end
 	end
 	for i, draft in s.drafts do
-		if draft.path == file.filename then
-			local idx = s.anchor(file, draft.line, draft.side)
-			if idx then drafts[idx] = i end
-			attach(idx, { draft = i })
-		end
+		if draft.path == file.filename then attach(s.anchor(file, draft.line, draft.side), { draft = i }) end
 	end
-	local function line(index, left)
-		local n = index + from
+	local selection = ui.use_state(nil)
+	local function choose(a, b)
+		local lo, hi = math.min(a, b), math.max(a, b)
+		for i = lo, hi do
+			if lines[i].kind == "hunk" then
+				s.zeron.toast("Choose lines in the same diff hunk.")
+				return
+			end
+		end
+		local start, finish = lines[lo], lines[hi]
+		local drawer = { draft = 0 }
+		if lo < hi then
+			drawer.start_line, drawer.start_side = start.new or start.old, if start.new then "RIGHT" else "LEFT"
+		end
+		s.line, s.side = finish.new or finish.old, if finish.new then "RIGHT" else "LEFT"
+		for _, mark in marks[hi] or {} do
+			local existing = s.drafts[mark.draft]
+			if existing and existing.start_line == drawer.start_line and existing.start_side == drawer.start_side then drawer.draft = mark.draft break end
+		end
+		s.drawer, s.revealLine = drawer, true
+		selection:set(nil)
+		s.refresh()
+	end
+	local function line(n, left)
 		local l = lines[n]
 		local side = if l.new then "RIGHT" else "LEFT"
-		local at = l.new or l.old
-		local edit = function()
-			s.line, s.side, s.drawer = at, side, { draft = drafts[n] or 0 }
-			s.refresh()
-		end
-		local mark = if anchor == n then "lit" elseif marks[n] then "present" else nil
-		if left and l.new then l = { kind = " ", old = l.old, text = l.text } end
+		local id = `{side}-{l.new or l.old}`
 		local interactive = not left or side == "LEFT"
-		local id = `{side}-{at}`
+		local function mark()
+			local span = selection:get()
+			if span and n >= math.min(span.start, span.finish) and n <= math.max(span.start, span.finish) then return "lit" end
+			if first and anchor and n >= first and n <= anchor then return "lit" end
+			return if marks[n] then "present" else nil
+		end
+		local function click(e)
+			local span = selection:peek()
+			if e and e.shift and span then choose(span.start, n)
+			else selection:set({ start = n, finish = n }) end
+		end
+		local function edit()
+			local span = selection:peek()
+			choose(if span and span.finish == n then span.start else n, n)
+		end
+		if not interactive then l = { kind = " ", old = l.old, text = l.text } end
 		return Git.DiffLine {
-			line = l, narrow = s.narrow or split, wrap = true, runs = runs[n],
-			mark = if mark then function() return mark end else nil,
-			on_comment = if interactive then edit else nil, slot = { id = "add-" .. id },
-			row = { id = if interactive then "line-" .. id else nil, on_resize = if anchor == n and interactive then reveal else nil },
+			line = l, narrow = s.narrow or split, wrap = true, runs = runs[n], mark = mark,
+			on_comment = if interactive then edit else nil,
+			slot = {
+				id = "add-" .. id,
+				on_drag = function()
+					selection:set({ start = n, finish = n })
+					return { source = "pr-review", path = file.filename, at = n }
+				end,
+				drag_preview = function() return ui.div { w = 1, h = 1 } end,
+				on_drag_end = function() selection:set(nil) end,
+			},
+			row = if interactive then {
+				id = "line-" .. id, on_click = click,
+				drop_when = function(p) return type(p) == "table" and p.source == "pr-review" and p.path == file.filename and lines[p.at] ~= nil end,
+				on_drag_over = function(p) selection:set({ start = p.at, finish = n }) end,
+				on_drop = function(p) choose(p.at, n) end,
+			} else nil,
 		}
 	end
-	local rows = {}
-	local function after(n)
-		if not n then return end
-		local index = n + from
+	local function after(rows, index)
+		if not index then return end
 		for _, item in marks[index] or {} do
 			local t = item.thread
-			local first = if t then t.comments.nodes[1] else s.drafts[item.draft]
-			if not first then continue end
+			local draft = s.drafts[item.draft]
 			local function show()
-				if t then s.jump(t.path, t.line, t.diffSide, { thread = t.id })
-				else s.jump(first.path, first.line, first.side, { draft = item.draft }) end
+				if t then s.jump(t.path, t.line, t.diffSide, { thread = t.id, start_line = t.startLine, start_side = t.startDiffSide })
+				else s.jump(draft.path, draft.line, draft.side, { draft = item.draft, start_line = draft.start_line, start_side = draft.start_side }) end
 			end
 			local active = s.drawer and ((t and s.drawer.thread == t.id) or (item.draft and s.drawer.draft == item.draft))
-			local title = if t then U.author(first.author) else "Your draft"
-			table.insert(rows, U.item(if t then "link-" .. t.id else "draft-" .. item.draft, title, active == true, show,
-				ui.row { w_full = true, gap = "$space.2", items = "center",
-					U.icon(if t then "chat-round-line" else "pen"),
+			if active then continue end
+			local name = if t then U.author(t.first.author) else "Your draft"
+			local count = t and t.comments.totalCount or 0
+			table.insert(rows, U.item(if t then "link-" .. t.id else "draft-" .. item.draft, name, false, show,
+				U.row(U.icon(if t then "chat-round-line" else "pen"),
 					U.badge(if not t then "Draft" elseif t.isResolved then "Resolved" else "Open", if not t then "neutral" elseif t.isResolved then "success" else "warning"),
-					if not s.narrow and t then U.label(title) else nil,
-					U.ell((string.gsub(first.body or "", "%s+", " "))), U.icon("alt-arrow-right") }))
+					U.ell(if t then `{name} · {count} {if count == 1 then "comment" else "comments"}` else string.gsub(draft.body, "%s+", " ")),
+					U.icon("alt-arrow-down"))))
 		end
-		if anchor == index and drawer and not s.wide then table.insert(rows, U.pad(drawer, true)) end
+		if anchor == index and s.drawer then
+			local view = editor(s, file)
+			if view then table.insert(rows, U.pad(view, true)) end
+		end
 	end
 	local function half(n, left)
 		return ui.column { grow = 1, min_w = 0, basis = 0, bg = if n then nil else "$surface.raised", if n then line(n, left) else nil }
 	end
-	if drawer and not s.wide and not anchor then table.insert(rows, U.pad(drawer, true)) end
-	if s.line and not anchor then table.insert(rows, U.pad(U.hint("The selected line is outside the patch supplied by GitHub."), true)) end
-	if #lines == 0 then
-		table.insert(rows, U.empty("No text diff available", "GitHub omits the patch for some binary, large or renamed files.",
-			U.button("Open changes on GitHub", function() s.zeron.open_url(s.pr.url .. "/files") end)))
-	elseif split then
-		for _, pair in Git.pairs(part) do
-			if pair.hunk then table.insert(rows, Git.hunk_row(pair.hunk))
-			else
-				table.insert(rows, ui.row { w_full = true, items = "stretch", half(pair.li, true),
-					ui.div { w = 1, shrink = 0, bg = "$border.subtle" }, half(pair.ri, false) })
-				if pair.li ~= pair.ri then after(pair.li) end
-				after(pair.ri)
-			end
+	local function row(i)
+		local pair = pairs and pairs[i]
+		local hunk = if pair then pair.hunk elseif lines[i].kind == "hunk" then lines[i] else nil
+		if hunk then return Git.hunk_row(hunk) end
+		local rows = {}
+		if pair then
+			table.insert(rows, ui.row { w_full = true, items = "stretch", half(pair.li, true),
+				ui.div { w = 1, shrink = 0, bg = "$border.subtle" }, half(pair.ri, false) })
+			if pair.li ~= pair.ri then after(rows, pair.li) end
+			after(rows, pair.ri)
+		else
+			table.insert(rows, line(i))
+			after(rows, i)
 		end
-	else
-		for n, l in part do
-			table.insert(rows, if l.kind == "hunk" then Git.hunk_row(l) else line(n))
-			after(n)
-		end
+		return if #rows == 1 then rows[1] else ui.column { w_full = true, table.unpack(rows) }
 	end
-	return ui.scroll { id = "diff", on_resize = function(_, el) frame = el end, grow = 1, min_h = 0, w_full = true, basis = 0, offset = s.diffOffset,
-		ui.column { w_full = true, shrink = 0, pb = "$space.4", table.unpack(rows) } }
+	local list = ui.ref()
+	if anchor and s.revealLine then
+		local target = anchor
+		for i, pair in pairs or {} do
+			if pair.li == anchor or pair.ri == anchor then target = i break end
+		end
+		ui.after(0, function()
+			local el = list:peek()
+			if el then
+				el:scroll_to_row(math.max(1, target - 3), { align = "start" })
+				s.revealLine = false
+			end
+		end)
+	end
+	return ui.column { w_full = true, grow = 1, basis = 0, min_h = 0,
+		if s.line and not anchor then U.pad(U.hint("The selected line is outside this patch."), true) else nil,
+		if s.drawer and not anchor then editor(s, file) else nil,
+		ui.list { id = "diff", ref = list, w_full = true, grow = 1, basis = 0, min_h = 0, offset = s.diffOffset,
+			count = if pairs then #pairs else #lines, measured = true, height = 26, overscan = 4, ahead = 0, row = row },
+	}
 end
 
 return function(s)
-	local file = s.files[s.file]
-	if not file then return U.empty("No changes", "This pull request has no changed files.") end
-	local total = math.max(1, math.ceil(#s.lines(file) / s.partSize))
-	s.chunk = math.min(s.chunk, total - 1)
+	local pr = s.pr
+	local index = pr.index
+	if not pr.threadsReady then s.request("anchors", function() s.api.threads(pr) end) end
+	if s.target and not index.byPath[s.target] and not index.complete then
+		local path = s.target
+		return U.wait(s, "locate-" .. path, "Locating changed file", function() s.api.locate(pr, path) end)
+	end
+	if s.target then
+		local n = index.byPath[s.target]
+		s.target = nil
+		if not n then return U.empty("This file is outside the current diff.", nil, U.button("First file", function() s.file = 1 s.refresh() end)) end
+		s.file = n
+	end
+	if #s.files == 0 and not index.complete then return U.wait(s, "paths", "Reading changed files", function() s.api.paths(pr) end) end
+	local n = s.file
+	local item = s.files[n]
+	if not item then return U.empty("No changes", "This pull request has no changed files.") end
+	local file = item.detail
+	local showTree = if s.narrow then s.treeOpen == true else not s.treeHidden
+	local side = if showTree then tree(s, item) else nil
+	if showTree then s.revealFile = false end
+	if s.narrow and showTree then return side end
 	local split = s.split and not s.narrow and not s.raw
-	local drawer = if s.raw then nil else inspector(s, file)
-	local tree = s.wide and (not drawer or s.large) and (not split or (s.large and not drawer))
 	return ui.row { w_full = true, grow = 1, basis = 0, min_h = 0,
-		if tree then files(s) else nil,
-		ui.column { grow = 1, basis = 0, min_w = 0,
-			toolbar(s, file, tree, total, split), U.line(), diff(s, file, split, drawer) },
-		if drawer and s.wide then ui.column { w = if s.large then 358 else 312, shrink = 0, h_full = true, bg = "$surface.raised",
-			U.scroll(U.pad(drawer, true), "inspector") } else nil,
+		side,
+		ui.column { grow = 1, basis = 0, min_w = 0, h_full = true,
+			toolbar(s, file or item, showTree, split), U.line(),
+			if type(s.requests.anchors) == "string" then U.wait(s, "anchors", "Reading conversations", function() s.api.threads(pr) end) else nil,
+			if pr.moreThreads then U.more(s, "anchors", "Load more comment locations", function() s.api.threads(pr) end) else nil,
+			if file then diff(s, file, split) else U.wait(s, "patch-" .. n, "Reading file diff", function() s.api.patch(pr, n) end),
+		},
 	}
 end

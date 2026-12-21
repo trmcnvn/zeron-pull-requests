@@ -1,14 +1,27 @@
 local Git = require("@ds/git")
 local Select = require("@ds/select")
-local Text = require("@ds/text")
+local Tabs = require("@ds/tabs")
 local Github = require("./github")
 local U = require("./ui")
 
 local M = {}
 
-local function composer(s, thread)
-	local key = if thread then "reply-" .. thread.id else "comment"
+function M.location(t)
+	local line = t.line or t.originalLine
+	local start = if t.line then t.startLine else t.originalStartLine
+	local span = if start and start ~= line then `{start}–{line}` else tostring(line)
+	return t.path .. (if line then ":" .. span else "") .. (if t.diffSide == "LEFT" then " (old)" else "")
+end
+
+local function compose(s, thread)
+	local id = if thread then thread.id else "general"
+	local key = "reply-" .. id
+	local target = s.replyTo[id]
 	local field = U.field(s, key)
+	local function cancel()
+		s.replyTo[id], s.buffers[key] = nil, nil
+		s.refresh()
+	end
 	local function send()
 		local body = Github.trim(field:peek())
 		if body == "" then return end
@@ -16,151 +29,215 @@ local function composer(s, thread)
 		s.write(function()
 			if thread then s.api.reply(thread.id, body) else s.api.comment(ref, body) end
 		end, function()
-			s.buffers[key] = nil
+			s.replyTo[id], s.buffers[key] = nil, nil
 			s.zeron.toast(if thread then "Reply posted on GitHub" else "Comment posted on GitHub")
 		end)
 	end
 	return U.col(
+		if target then U.hint("Reply to @" .. target) else nil,
 		U.note(field, if thread then "Write a reply" else "Add a comment", 3),
-		U.row(U.space(), U.button(if thread then "Reply on GitHub" else "Comment on GitHub", send, "accent", "post-comment", function()
-			return s.busy:get() or Github.trim(field:get()) == ""
-		end))
+		U.row(if thread or target then U.button("Cancel", cancel, "ghost", "cancel-reply", s.busy) else nil,
+			U.space(), U.button(if thread then "Reply on GitHub" else "Comment on GitHub", send, "accent", "post-comment", function()
+				return s.busy:get() or s.loading or Github.trim(field:get()) == ""
+			end))
 	)
 end
 
-function M.location(t)
-	local n = t.line or t.originalLine
-	return t.path .. (if n then `:{n}` else "")
+local decisions = { APPROVED = "Approved", CHANGES_REQUESTED = "Changes requested", DISMISSED = "Dismissed", COMMENTED = "Reviewed" }
+
+local function post(s, thread, item, i)
+	local name = U.author(item.author)
+	local body = U.visible(item.body)
+	local to = item.replyTo and U.author(item.replyTo.author)
+	local function quote()
+		local id = if thread then thread.id else "general"
+		local key = "reply-" .. id
+		local excerpt = string.match(body, "^[^\r\n]+") or ""
+		if #excerpt > 0 then
+			local text = s.buffers[key] or ""
+			s.buffers[key] = text .. (if text ~= "" then "\n\n" else "") .. "> " .. excerpt .. "\n\n"
+		end
+		s.replyTo[id] = name
+		s.refresh()
+	end
+	local view = U.col(
+		U.row(U.person(item.author),
+			if to then U.hint("replied to @" .. to) else nil,
+			if item.state then U.badge(decisions[item.state] or item.state) else nil,
+			U.hint(U.age(item.submittedAt or item.createdAt), "tertiary"), U.space(),
+			if body ~= "" and (not thread or thread.viewerCanReply) then U.button("Quote reply", quote, "ghost", "quote-" .. item.id) else nil,
+			if item.url then U.action("arrow-up-right", "Open comment on GitHub", function() s.zeron.open_url(item.url) end, "open-" .. item.id) else nil),
+		if body ~= "" then U.md(body) elseif not item.state then U.hint("No visible text.") else nil
+	)
+	if thread and i > 1 then
+		return ui.column { w_full = true, pl = if s.narrow then "$space.3" else "$space.5", border_sides = { 0, 0, 0, 2 }, border_color = "$border.subtle", view }
+	end
+	return view
 end
 
 local function context(t)
-	local first = t.comments.nodes[1]
-	if not first or not first.diffHunk or first.diffHunk == "" then return nil end
-	local lines = Git.parse(first.diffHunk)
+	if not t.diffHunk or t.diffHunk == "" then return nil end
+	local lines = Git.parse(t.diffHunk)
 	local runs = Git.highlight(lines, t.path) or {}
 	local rows = {}
 	for i = math.max(1, #lines - 4), #lines do
-		local l = lines[i]
-		if l.kind ~= "hunk" then
-			table.insert(rows, Git.DiffLine { line = l, narrow = true, wrap = true, runs = runs[i] })
-		end
+		local line = lines[i]
+		if line.kind ~= "hunk" then table.insert(rows, Git.DiffLine { line = line, narrow = true, wrap = true, runs = runs[i] }) end
 	end
 	return ui.column { w_full = true, rounded = "$radius.md", overflow = "hidden", bg = "$surface.raised", table.unpack(rows) }
 end
 
+local function loading(s, t)
+	local queue, pr = s.pendingThreads, s.pr
+	queue[t.id] = t
+	return U.wait(s, "conversations", "Reading conversation", function()
+		ui.sleep(20):await()
+		if s.pr ~= pr then return end
+		local targets = {}
+		for id, thread in queue do
+			if not thread.loaded then table.insert(targets, thread) end
+			queue[id] = nil
+		end
+		if #targets > 0 then s.api.conversations(targets) end
+	end)
+end
+
 function M.discussion(s, t, compact)
-	local first = t.comments.nodes[1]
+	if not t.loaded then return ui.column { w_full = true, min_h = 200, loading(s, t) } end
 	local function resolve()
 		s.write(function() s.api.resolve(t.id, not t.isResolved) end, function()
 			s.zeron.toast(if t.isResolved then "Thread reopened" else "Thread resolved")
 		end)
 	end
-	local function jump()
-		s.jump(t.path, if t.isOutdated then nil else t.line, t.diffSide, { thread = t.id })
+	local function reply()
+		s.replyTo[t.id] = U.author(t.first.author)
+		s.refresh()
 	end
 	local canResolve = if t.isResolved then t.viewerCanUnresolve else t.viewerCanResolve
-	local rows = {
-		U.row(
-			U.badge(if t.isResolved then "Resolved" else "Open", if t.isResolved then "success" else "warning"),
-			if t.isOutdated then U.badge("Outdated") else nil,
-			U.space(),
-			if canResolve then U.button(if t.isResolved then "Reopen on GitHub" else "Resolve on GitHub", resolve, "secondary", "resolve-thread", s.busy) else nil,
-			if first and first.url then U.action("arrow-up-right", "Open thread on GitHub", function() s.zeron.open_url(first.url) end, "open-thread") else nil
-		),
-	}
-	if not compact then
-		table.insert(rows, U.row(U.mono(M.location(t)), U.space(), if not s.filesLoaded or s.fileFor(t.path) then U.button(if t.isOutdated then "Current file" else "Show in code", jump, "secondary", "thread-code") else nil))
-		local snippet = context(t)
-		if snippet then table.insert(rows, snippet) end
+	local rows = {}
+	if not compact then table.insert(rows, context(t)) end
+	for i, item in t.comments.nodes do table.insert(rows, post(s, t, item, i)) end
+	if t.more then
+		table.insert(rows, U.more(s, "replies-" .. t.id, "Show more replies", function() s.api.conversations({ t }, t.more) end))
 	end
-	for i, post in t.comments.nodes do
-		if i > 1 then table.insert(rows, U.line()) end
-		table.insert(rows, U.post(post))
-	end
-	if t.comments.totalCount > #t.comments.nodes then
-		table.insert(rows, U.hint(`Showing the first {#t.comments.nodes} replies. Open the thread on GitHub to see all {t.comments.totalCount}.`))
-	end
-	table.insert(rows, composer(s, t))
-	return ui.column { w_full = true, gap = "$space.4", table.unpack(rows) }
-end
-
-local function general(s)
-	local events = table.clone(s.pr.comments.nodes)
-	for _, event in s.pr.reviews.nodes do
-		if event.submittedAt and (event.body ~= "" or event.state ~= "COMMENTED") then table.insert(events, event) end
-	end
-	table.sort(events, function(a, b) return (a.submittedAt or a.createdAt) > (b.submittedAt or b.createdAt) end)
-	local rows = { U.label("Pull request discussion"), composer(s) }
-	local c, r = s.pr.comments, s.pr.reviews
-	if c.totalCount > #c.nodes or r.totalCount > #r.nodes then
-		table.insert(rows, U.hint("Showing the latest 60 comments and reviews. Older activity is available on GitHub."))
-	end
-	if #events == 0 then table.insert(rows, U.hint("No general comments or reviews yet.")) end
-	local states = { APPROVED = "Approved", CHANGES_REQUESTED = "Changes requested", DISMISSED = "Dismissed", COMMENTED = "Reviewed" }
-	for _, event in events do
-		table.insert(rows, U.line())
-		table.insert(rows, U.row(U.person(event.author), if event.state then U.badge(states[event.state] or event.state) else nil,
-			U.hint(U.age(event.submittedAt or event.createdAt)), U.space(),
-			U.action("arrow-up-right", "Open on GitHub", function() s.zeron.open_url(event.url) end)))
-		if event.body and event.body ~= "" then table.insert(rows, U.md(event.body)) end
-	end
+	if s.replyTo[t.id] then table.insert(rows, compose(s, t)) end
+	table.insert(rows, U.row(
+		if not s.replyTo[t.id] and t.viewerCanReply then U.button("Reply", reply, "secondary", "reply-" .. t.id) else nil,
+		U.space(),
+		if canResolve then U.button(if t.isResolved then "Reopen on GitHub" else "Resolve on GitHub", resolve, "ghost", "resolve-" .. t.id, s.busy) else nil
+	))
 	return ui.column { w_full = true, gap = "$space.3", table.unpack(rows) }
 end
 
-function M.view(s)
-	local counts = { All = #s.pr.threads, Open = s.openThreads(), Outdated = 0 }
-	counts.Resolved = counts.All - counts.Open
-	local options, visible, found = {}, {}, nil
-	for _, t in s.pr.threads do
-		if t.isOutdated then counts.Outdated += 1 end
-		if s.filterThreads == "All" or (s.filterThreads == "Open" and not t.isResolved)
-			or (s.filterThreads == "Resolved" and t.isResolved) or (s.filterThreads == "Outdated" and t.isOutdated) then
-			if s.thread == t.id then found = t end
-			table.insert(visible, t)
-			local first = t.comments.nodes[1]
-			table.insert(options, { label = U.author(first and first.author) .. " · " .. M.location(t), value = t.id })
-		end
-	end
-	if s.thread ~= "general" then found = found or visible[1] end
-	s.thread = if found then found.id elseif s.thread == "general" or counts.All == 0 then "general" else nil
-	local function choose(id)
-		s.thread = id
+local function thread(s, t)
+	local folded = s.folded[t.id]
+	if folded == nil then folded = t.isResolved or t.isOutdated end
+	local function toggle()
+		s.folded[t.id] = not folded
 		s.refresh()
 	end
-	local scopes = {}
-	for _, key in { "All", "Open", "Resolved", "Outdated" } do
-		table.insert(scopes, { value = key, label = `{key} · {counts[key]}` })
+	local function jump()
+		local drawer = { thread = t.id, start_line = t.startLine, start_side = t.startDiffSide }
+		s.jump(t.path, if t.isOutdated then nil else t.line, t.diffSide, drawer)
 	end
-	local scope = Select {
-		value = ui.use_state(s.filterThreads), name = "Thread filter", options = scopes, w = 146, size = "sm",
-		on_change = function(key) s.filterThreads, s.thread = key, nil s.refresh() end,
+	return ui.column {
+		w_full = true, border = 1, border_color = "$border.subtle", rounded = "$radius.lg", overflow = "hidden",
+		ui.row {
+			w_full = true, items = "center", px = "$space.3", py = "$space.2", gap = "$space.2", bg = "$surface.raised",
+			U.action(if folded then "alt-arrow-right" else "alt-arrow-down", if folded then "Expand conversation" else "Collapse conversation", toggle, "fold-" .. t.id),
+			ui.column { grow = 1, basis = 0, min_w = 0, gap = "$space.1", on_click = toggle,
+				U.mono(M.location(t), "primary"),
+				U.row(
+					U.badge(if t.isResolved then "Resolved" else "Open", if t.isResolved then "success" else "warning"),
+					if t.isOutdated then U.badge("Outdated") else nil,
+					if folded then U.hint(U.author(t.first.author)) else nil,
+					U.hint(`{t.comments.totalCount} {if t.comments.totalCount == 1 then "comment" else "comments"}`)
+				)
+			},
+			if not s.narrow then U.button(if t.isOutdated then "Current file" else "Show in code", jump, "ghost", "code-" .. t.id)
+			else U.action("file-code", "Show in code", jump, "code-" .. t.id),
+		},
+		if not folded then U.pad(M.discussion(s, t, false), s.narrow) else nil,
 	}
-	local bar = U.pad(U.row(scope, U.space(), U.button("Discussion", function() choose("general") end, if s.thread == "general" then "secondary" else "ghost", "pr-discussion")), true)
-	local detail = if found then M.discussion(s, found, false) elseif s.thread == "general" then general(s)
-		else U.empty("No matching threads", "Select another filter to see more.")
-	if s.narrow then
-		table.insert(options, { value = "general", label = "Pull request discussion" })
-		return ui.column { w_full = true, grow = 1, basis = 0, min_h = 0, bar, U.line(),
-			U.scroll(U.pad(U.col(Select { name = "Thread", options = options, value = ui.use_state(s.thread), on_change = choose, size = "sm", w_full = true }, detail), true), "thread-detail") }
+end
+
+local function entry(s, item)
+	return ui.column { w_full = true, items = "center",
+		ui.column { w_full = true, max_w = 980, px = if s.narrow then "$space.2" else "$space.5", pt = "$space.3", item } }
+end
+
+local function general(s)
+	local pr = s.pr
+	if not pr.events then return U.wait(s, "discussion", "Reading discussion", function() s.api.discussion(pr) end) end
+	local more = pr.moreComments or pr.moreReviews
+	return ui.list {
+		id = "discussion", grow = 1, min_h = 0, basis = 0, w_full = true, offset = s.commentsOffset,
+		measured = true, count = #pr.events + (if more then 2 else 1), height = 170, overscan = 1, ahead = 0,
+		row = function(i)
+			if i == 1 then return entry(s, compose(s)) end
+			local item = pr.events[i - 1]
+			if not item then return entry(s, U.more(s, "discussion", "Older activity", function() s.api.discussion(pr) end)) end
+			return entry(s, U.col(U.line(), post(s, nil, item, i)))
+		end,
+	}
+end
+
+local function conversations(s)
+	local pr = s.pr
+	if not pr.threadsReady then return U.wait(s, "anchors", "Reading conversations", function() s.api.threads(pr) end) end
+	local visible, at = {}, nil
+	for _, t in pr.threads do
+		if s.linkComment and string.match(t.first.url or "", "#discussion_r(%d+)$") == s.linkComment then
+			s.revealThread, s.linkComment = t.id, nil
+		end
+		local scope = s.filterThreads
+		if scope == "All" or (scope == "Open" and not t.isResolved) or (scope == "Resolved" and t.isResolved) or (scope == "Outdated" and t.isOutdated) then
+			table.insert(visible, t)
+			if s.revealThread == t.id then at = #visible s.folded[t.id] = false end
+		end
 	end
-	local rows = {}
-	for i, t in visible do
-		local first = t.comments.nodes[1] or {}
-		local excerpt = string.gsub(string.gsub(first.body or "", "^>%s*", ""), "%s+", " ")
-		table.insert(rows, U.item("thread-" .. i, M.location(t), s.thread == t.id, function() choose(t.id) end,
-			ui.column { w_full = true, gap = "$space.2",
-				U.row(U.ell(U.author(first.author), true), U.hint(U.age(first.createdAt)), U.badge(tostring(t.comments.totalCount))),
-				Text { excerpt, w_full = true, truncate = true },
-				Text { string.match(M.location(t), "[^/]+$"), style = "mono", w_full = true, tone = "secondary", truncate = true },
-				U.row(if t.isOutdated then U.badge("Outdated") else nil, if t.isResolved then U.badge("Resolved", "success") else U.badge("Open", "warning")),
-			}))
+	local list = ui.ref()
+	if at then
+		ui.after(0, function()
+			local el = list:peek()
+			if el then el:scroll_to_row(at, { align = "start" }) s.revealThread = nil end
+		end)
 	end
-	if #rows == 0 then table.insert(rows, U.empty("No matching threads")) end
-	return ui.row {
+	if #visible == 0 and not pr.moreThreads then return U.empty("No matching conversations") end
+	return ui.list {
+		id = "conversations", ref = list, grow = 1, min_h = 0, basis = 0, w_full = true, offset = s.commentsOffset,
+		measured = true, count = #visible + (if pr.moreThreads then 1 else 0), height = 320, overscan = 0, ahead = 0,
+		row = function(i)
+			local t = visible[i]
+			if t then return entry(s, thread(s, t)) end
+			return entry(s, U.more(s, "anchors", "More conversations", function() s.api.threads(pr) end))
+		end,
+	}
+end
+
+function M.view(s)
+	local pr = s.pr
+	if pr.threadCount == 0 then s.thread = "general" end
+	local options = {
+		{ label = "All threads", value = "All" }, { label = "Open", value = "Open" },
+		{ label = "Resolved", value = "Resolved" }, { label = "Outdated", value = "Outdated" },
+		{ label = "Discussion", value = "general", count = if pr.commentCount > 0 then pr.commentCount else nil },
+	}
+	local selected = ui.use_state(if s.thread == "general" then "general" else s.filterThreads)
+	local function choose(key)
+		s.commentsOffset:set(0)
+		s.thread, s.filterThreads = if key == "general" then key else nil, if key == "general" then "All" else key
+		s.refresh()
+	end
+	return ui.column {
 		w_full = true, grow = 1, min_h = 0, basis = 0,
-		ui.column { w = if s.wide then 316 else 270, shrink = 0, h_full = true, bg = "$surface.raised",
-			bar, U.line(), U.scroll(ui.column { w_full = true, pb = "$space.4", table.unpack(rows) }, "threads") },
-		ui.column { min_w = 0, grow = 1, basis = 0, U.scroll(U.pad(detail), "thread-detail") },
+		U.pad(U.row(
+			if pr.threadCount == 0 then U.label("Discussion")
+			elseif s.narrow then Select { name = "Comment filter", value = selected, options = options, on_change = choose, size = "sm", w = 142 }
+			else Tabs { value = selected, options = options, label = "Comment filter", look = "pill", size = "sm", on_change = choose },
+			U.space(), U.button(if #s.drafts > 0 then `Pending · {#s.drafts}` else "Drafts", function() s.go("Review") end, "secondary", "pending-review")
+		), true), U.line(),
+		if s.thread == "general" then general(s) else conversations(s),
 	}
 end
 

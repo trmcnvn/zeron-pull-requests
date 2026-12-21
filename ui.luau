@@ -11,7 +11,7 @@ local Status = require("@ds/status")
 local Git = require("@ds/git")
 local Github = require("./github")
 
-local U = {}
+local U = { railWidth = 264 }
 
 function U.space()
 	return ui.div { grow = 1, min_w = 0 }
@@ -148,15 +148,60 @@ function U.loading(label)
 	}
 end
 
+function U.wait(s, key, label, load)
+	local errorText = s.requests[key]
+	if type(errorText) == "string" then
+		return U.empty("Could not load data", errorText, U.button("Retry", function()
+			s.requests[key] = nil
+			s.refresh()
+		end, "secondary", "retry-" .. key))
+	end
+	s.request(key, load)
+	return U.loading(label)
+end
+
+function U.more(s, key, label, load)
+	if s.requests[key] then return U.wait(s, key, "Loading more", load) end
+	return U.button(label, function() s.request(key, load) s.refresh() end, "ghost", "more-" .. key)
+end
+
 function U.line()
 	return Git.rule()
 end
 
-function U.post(comment)
-	return U.col(
-		U.row(U.person(comment.author), U.hint(U.age(comment.createdAt or comment.submittedAt), "tertiary")),
-		U.md(comment.body or "")
-	)
+function U.visible(text)
+	if not text or not string.find(text, "<!--", 1, true) then return text or "" end
+	local lines, fence, hidden = {}, nil, false
+	for line in string.gmatch(text .. "\n", "(.-)\n") do
+		local mark = string.match(line, "^%s*(```+)") or string.match(line, "^%s*(~~~+)")
+		if fence or (mark and not hidden) then
+			if not fence then fence = mark
+			elseif mark and string.sub(mark, 1, #fence) == fence then fence = nil end
+			table.insert(lines, line)
+		else
+			local pos, shown = 1, ""
+			while pos <= #line do
+				if hidden then
+					local stop = string.find(line, "-->", pos, true)
+					if not stop then break end
+					hidden, pos = false, stop + 3
+				else
+					local start = string.find(line, "<!--", pos, true)
+					if not start then shown ..= string.sub(line, pos) break end
+					local _, finish = string.find(line, "`[^`]*`", pos)
+					if finish and finish >= start and (string.find(line, "`", pos, true) or start) < start then
+						shown ..= string.sub(line, pos, finish)
+						pos = finish + 1
+					else
+						shown ..= string.sub(line, pos, start - 1)
+						hidden, pos = true, start + 4
+					end
+				end
+			end
+			if not hidden or shown ~= "" then table.insert(lines, shown) end
+		end
+	end
+	return Github.trim(table.concat(lines, "\n"))
 end
 
 function U.checkBadge(check)

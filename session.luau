@@ -12,11 +12,16 @@ function M.new(zeron, api, storage, props)
 		inbox = {}, history = resume and resume.history or {}, busy = ui.use_state(false), buffers = {},
 		inboxOffset = ui.use_state(resume and resume.inboxOffset or 0), overviewOffset = ui.use_state(0),
 		commentsOffset = ui.use_state(0), checksOffset = ui.use_state(0), stepOffset = ui.use_state(0),
-		section = "Overview", split = false, partSize = 600, filterThreads = "All", checkScope = "All",
+		section = "Overview", split = false, filterThreads = "All", checkScope = "All",
 	}
 	local request = 0
 	local active = true
-	local remembered = { "section", "file", "thread", "filterThreads", "checkScope", "split", "chunk", "raw", "line", "side", "drawer", "verdict", "agentPage", "destination" }
+	local remembered = {
+		"section", "file", "thread", "filterThreads", "checkScope", "split", "raw", "line", "side",
+		"drawer", "verdict", "agentPage", "destination", "target", "treeHidden", "folded", "expandedSteps",
+		"replyTo", "model", "effort", "catalog", "revealThread", "linkComment", "checkRun",
+	}
+	local offsets = { "overviewOffset", "diffOffset", "fileOffset", "commentsOffset", "checksOffset", "stepOffset" }
 	ui.on_cleanup(function()
 		active = false
 		if props.tab then return end
@@ -26,9 +31,11 @@ function M.new(zeron, api, storage, props)
 		}
 		if s.pr then
 			page.head, page.base = s.pr.headRefOid, s.pr.baseRefOid
-			page.check = s.pr.checks[s.check] and s.pr.checks[s.check].id
+			page.check = s.pr.checks[s.check] and s.pr.checks[s.check].id or s.checkId
+			page.path = s.files[s.file] and s.files[s.file].filename
+			page.folders, page.filterFiles = s.folders:peek(), s.filterFiles:peek()
 			for _, key in remembered do page[key] = s[key] end
-			for _, key in { "overviewOffset", "diffOffset", "fileOffset", "commentsOffset", "checksOffset", "stepOffset" } do page[key] = s[key]:peek() end
+			for _, key in offsets do page[key] = s[key]:peek() end
 		end
 		storage.sidebar = page
 	end)
@@ -51,7 +58,7 @@ function M.new(zeron, api, storage, props)
 		s.inboxError = nil
 		s.inboxBusy = true
 		local after = if more then s.cursor else nil
-		if not more then
+		if not more and not force then
 			s.inbox, s.cursor, s.total, s.inboxExpiry = {}, nil, nil, nil
 			s.inboxOffset:set(0)
 		end
@@ -61,6 +68,7 @@ function M.new(zeron, api, storage, props)
 			if not active or request ~= token then return end
 			s.inboxBusy = false
 			if ok then
+				if not more then s.inbox = {} end
 				local known = {}
 				for _, pr in s.inbox do known[pr.url] = true end
 				for _, pr in data.items do
@@ -81,79 +89,59 @@ function M.new(zeron, api, storage, props)
 		if not s.inboxExpiry or s.inboxExpiry <= os.time() or s.inboxBusy then s.loadInbox(false) else s.refresh() end
 	end
 
-	function s.openThreads()
-		local count = 0
-		for _, t in s.pr.threads do
-			if not t.isResolved then count += 1 end
-		end
-		return count
+	function s.request(key, load)
+		if s.requests[key] then return end
+		local pr, requests = s.pr, s.requests
+		requests[key] = true
+		ui.task(function()
+			local ok, why = pcall(load)
+			if not active or requests ~= s.requests or pr ~= s.pr then return end
+			requests[key] = if ok then nil else Github.reason(why)
+			s.refresh()
+		end)
 	end
 
 	function s.fileFor(path)
-		for index, file in s.files do
-			if file.filename == path then return index end
-		end
-		return nil
+		return s.pr.index.byPath[path]
 	end
 
 	function s.lines(file)
 		if not file then return {} end
 		if not file.lines then
 			file.lines = if file.patch and file.patch ~= "" then Git.parse(file.patch) else {}
+			file.left, file.right = {}, {}
+			for i, line in file.lines do
+				if line.old then file.left[line.old] = i end
+				if line.new then file.right[line.new] = i end
+			end
 		end
 		return file.lines
 	end
 
 	function s.anchor(file, line, side)
-		if not line then return nil end
-		for i, l in s.lines(file) do
-			if (side == "LEFT" and l.old == line) or (side ~= "LEFT" and l.new == line) then return i end
-		end
-		return nil
+		if not file or not line then return nil end
+		s.lines(file)
+		return if side == "LEFT" then file.left[line] else file.right[line]
 	end
 
 	function s.jump(path, line, side, drawer)
-		if not s.filesLoaded then
-			s.target = { path = path, line = line, side = side, drawer = drawer }
-			s.go("Code")
-			return
-		end
 		local n = s.fileFor(path)
-		if not n then
-			zeron.toast("This file is outside the loaded diff.")
+		if not n and s.pr.index.complete then
+			zeron.toast("This file is outside the changed files.")
 			return
 		end
+		s.target = if not n then path else nil
 		s.diffOffset:set(0)
-		s.raw = false
-		s.file, s.line, s.side, s.drawer = n, line, side or "RIGHT", drawer
-		s.chunk = math.floor(((s.anchor(s.files[n], line, side) or 1) - 1) / s.partSize)
+		s.raw, s.revealLine, s.revealFile = false, line ~= nil, true
+		s.file, s.line, s.side, s.drawer = n or 1, line, side or "RIGHT", drawer
 		s.go("Code")
 	end
 
 	function s.discuss(t)
-		s.thread, s.filterThreads = t.id, "All"
+		s.thread, s.filterThreads, s.revealThread = t.id, "All", t.id
+		s.folded[t.id] = false
+		s.commentsOffset:set(0)
 		s.go("Comments")
-	end
-
-	function s.loadFiles()
-		local pr = s.pr
-		if s.readingFiles or not pr then return end
-		s.readingFiles, s.fileError = true, nil
-		ui.task(function()
-			local ok, result = pcall(api.files, pr)
-			if not active or pr ~= s.pr then return end
-			s.readingFiles = false
-			if not ok then
-				s.fileError = Github.reason(result)
-			else
-				s.files, s.filesLoaded = result, true
-				if not s.files[s.file] then s.file = 1 end
-				local target = s.target
-				s.target = nil
-				if target and s.section == "Code" then s.jump(target.path, target.line, target.side, target.drawer) end
-			end
-			s.refresh()
-		end)
 	end
 
 	function s.saveDrafts()
@@ -167,6 +155,8 @@ function M.new(zeron, api, storage, props)
 
 	s.diffOffset = ui.use_state(0)
 	s.fileOffset = ui.use_state(0)
+	s.folders = ui.use_state({})
+	s.filterFiles = ui.use_state("")
 	s.summary = ui.use_state("")
 	local function current(saved, pr)
 		return saved and saved.head == pr.headRefOid and saved.base == pr.baseRefOid
@@ -212,22 +202,11 @@ function M.new(zeron, api, storage, props)
 		if string.match(suffix, "^/files") then s.section = "Code" end
 		if string.match(suffix, "^/checks") or string.find(suffix, "check_run_id=", 1, true) then
 			s.section = "Checks"
-			local id = tonumber(string.match(suffix, "check_run_id=(%d+)"))
-			for i, check in s.pr.checks do
-				if id and check.databaseId == id then s.check = i end
-			end
+			s.checkRun = tonumber(string.match(suffix, "check_run_id=(%d+)"))
 		end
 		local comment = string.match(suffix, "#discussion_r(%d+)") or string.match(suffix, "#r(%d+)$")
 		if comment then
-			for _, t in s.pr.threads do
-				for _, item in t.comments.nodes do
-					if string.match(item.url or "", "#discussion_r(%d+)$") == comment then
-						s.section, s.thread = "Comments", t.id
-						return
-					end
-				end
-			end
-			s.section = "Comments"
+			s.section, s.linkComment = "Comments", comment
 		elseif string.match(suffix, "#issuecomment%-") or string.match(suffix, "#pullrequestreview%-") then
 			s.section, s.thread = "Comments", "general"
 		end
@@ -243,21 +222,21 @@ function M.new(zeron, api, storage, props)
 		local token = request
 		if not reload then
 			s.pr, s.files, s.thread, s.drawer, s.line, s.side = nil, {}, nil, nil, nil, nil
-			s.section, s.file, s.chunk, s.check, s.raw = "Overview", 1, 0, 1, false
+			s.section, s.file, s.check, s.raw = "Overview", 1, 1, false
+			s.target, s.checkRun, s.linkComment, s.checkId, s.revealThread = nil, nil, nil, nil, nil
+			s.folded, s.expandedSteps, s.treeHidden, s.revealFile, s.treeOpen = {}, {}, false, true, false
+			s.folders:set({})
+			s.filterFiles:set("")
 			s.filterThreads, s.checkScope, s.verdict = "All", "All", "COMMENT"
 			s.preview, s.editDraft, s.agentPage, s.destination = false, nil, nil, "local"
 			s.summary:set("")
-			s.fileOffset:set(0)
-			s.diffOffset:set(0)
-			s.overviewOffset:set(0)
-			s.commentsOffset:set(0)
-			s.checksOffset:set(0)
-			s.stepOffset:set(0)
+			for _, key in offsets do s[key]:set(0) end
 		end
-		s.ref, s.loading, s.message, s.fileError = ref, true, nil, nil
+		s.ref, s.loading, s.message = ref, true, nil
 		s.refresh()
 		ui.task(function()
-			local ok, pr = pcall(api.pull, ref, reload)
+			local overview = if page then page.section == "Overview" elseif reload then s.section == "Overview" else not review and (ref.suffix or "") == ""
+			local ok, pr = pcall(api.pull, ref, reload, overview)
 			if not active or token ~= request then return end
 			if not ok then
 				s.loading, s.message = false, Github.reason(pr)
@@ -267,23 +246,20 @@ function M.new(zeron, api, storage, props)
 			local changed = (s.pr and (s.pr.headRefOid ~= pr.headRefOid or s.pr.baseRefOid ~= pr.baseRefOid))
 				or (page and page.head and (page.head ~= pr.headRefOid or page.base ~= pr.baseRefOid))
 			local selected = s.pr and s.pr.checks[s.check]
-			local checkId = if selected then selected.id else page and page.check
-			s.pr, s.loading, s.jobs, s.readingFiles = pr, false, pr.jobs, false
-			if checkId then
-				s.check = 1
-				for i, check in pr.checks do
-					if check.id == checkId then s.check = i break end
-				end
-			end
+			s.checkId = if selected then selected.id else page and page.check
+			s.pr, s.loading, s.requests = pr, false, {}
+			s.files, s.pendingThreads = pr.index.files, {}
 			if not reload or changed then
-				s.files, s.filesLoaded, s.target = {}, false, nil
+				s.target, s.invalid, s.replyTo = nil, {}, {}
 				local revision = ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid
 				s.buffers = s.history[revision] or {}
 				s.history[revision] = s.buffers
 				readDrafts(pr, storage.drafts(ref.url):peek())
 				readViewed(pr, storage.viewed(ref.url):peek())
 				if changed then
-					s.section, s.line, s.drawer, s.chunk, s.preview, s.file = "Overview", nil, nil, 0, false, 1
+					s.section, s.line, s.drawer, s.preview, s.file = "Overview", nil, nil, false, 1
+					s.folded, s.expandedSteps = {}, {}
+					s.folders:set({})
 					s.verdict, s.agentPage, s.destination = "COMMENT", nil, "local"
 					s.diffOffset:set(0)
 					s.message = "The diff changed. Review the latest changes before posting."
@@ -291,7 +267,11 @@ function M.new(zeron, api, storage, props)
 			end
 			if page and page.head and not changed then
 				for _, key in remembered do s[key] = page[key] end
-				for _, key in { "overviewOffset", "diffOffset", "fileOffset", "commentsOffset", "checksOffset", "stepOffset" } do s[key]:set(page[key]) end
+				s.folders:set(page.folders or {})
+				s.filterFiles:set(page.filterFiles or "")
+				s.revealFile = false
+				s.target = s.target or (page.path and not s.fileFor(page.path) and page.path or nil)
+				for _, key in offsets do s[key]:set(page[key]) end
 			elseif review then s.section = "Agent"
 			elseif not reload and not changed then deepLink(ref) end
 			s.refresh()
@@ -320,12 +300,13 @@ function M.new(zeron, api, storage, props)
 
 	function s.start()
 		local ref = props.tab and props.tab.data and props.tab.data.url
-		if resume and resume.inboxExpiry and resume.inboxExpiry > os.time() then
+		if resume and resume.inboxExpiry then
 			s.inbox, s.cursor, s.total, s.inboxExpiry = resume.inbox, resume.cursor, resume.total, resume.inboxExpiry
 		end
 		if ref then s.open(Github.parse(ref), false, props.tab.data.review)
 		elseif resume and resume.ref then s.open(resume.ref, false, false, resume)
-		elseif s.inboxExpiry then s.refresh()
+		elseif s.inboxExpiry and s.inboxExpiry > os.time() then s.refresh()
+		elseif s.inboxExpiry then s.loadInbox(false, true)
 		else s.loadInbox(false) end
 	end
 

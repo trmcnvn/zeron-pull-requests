@@ -5,44 +5,63 @@ local U = require("./ui")
 
 local M = {}
 
-local function key(path, side, line)
-	return `note-{path}-{side}-{line}`
+local function where(entry)
+	local start = if entry.start_line then tostring(entry.start_line) .. "–" else ""
+	return `{entry.path}:{start}{entry.line}{if entry.side == "LEFT" then " (old)" else ""}`
 end
 
-local function where(entry)
-	return `{entry.path}:{entry.line}{if entry.side == "LEFT" then " (old)" else ""}`
+local function payload(entry)
+	return {
+		path = entry.path, line = entry.line, side = entry.side, body = entry.body,
+		start_line = entry.start_line, start_side = entry.start_side,
+	}
 end
 
 function M.editor(s, file, drawer, close)
-	local index = drawer.draft
+	local index, pr = drawer.draft, s.pr
 	local draft = s.drafts[index]
-	local side, line = s.side, s.line
-	local name = key(file.filename, side, line)
+	local entry = { path = file.filename, line = s.line, side = s.side, start_line = drawer.start_line, start_side = drawer.start_side }
+	local name = "note-" .. where(entry)
 	local field = U.field(s, name, draft and draft.body)
 	local function cancel()
 		s.buffers[name] = nil
 		close()
 	end
+	local function disabled()
+		return s.busy:get() or s.loading or Github.trim(field:get()) == ""
+	end
 	local function save()
-		local text = Github.trim(field:peek())
-		if text == "" then return end
-		s.drafts[if draft then index else #s.drafts + 1] = { path = file.filename, side = side, line = line, body = text }
+		if disabled() then return end
+		entry.body = Github.trim(field:peek())
+		entry.excluded = draft and draft.excluded
+		s.drafts[if draft then index else #s.drafts + 1] = entry
 		s.saveDrafts()
 		cancel()
 	end
+	local function send()
+		if disabled() or pr.state ~= "OPEN" then return end
+		entry.body = Github.trim(field:peek())
+		s.write(function() return s.api.inline(pr, entry) end, function()
+			s.buffers[name], s.drawer = nil, nil
+			s.zeron.toast("Comment posted on GitHub")
+		end)
+	end
+	local action = if draft or pr.state ~= "OPEN" then "Save draft"
+		elseif #s.drafts > 0 or s.summary:peek() ~= "" then "Add to review" else "Start review"
 	return U.col(
-		U.row(U.label(if draft then "Edit draft" else "Add a comment"), U.space(), U.badge("Local")),
-		U.mono(`{file.filename}:{line}{if side == "LEFT" then " (old)" else ""}`),
-		U.note(field, "Write a review comment", 5),
-		U.row(U.button("Cancel", cancel, "ghost", "cancel-note"), U.space(),
-			U.button("Save draft", save, "accent", "save-note", function() return s.busy:get() or Github.trim(field:get()) == "" end))
+		U.row(U.label(if draft then "Edit draft" else "Add a comment"), U.mono(where(entry))),
+		U.note(field, "Write a review comment", 4),
+		U.row(U.button("Cancel", cancel, "ghost", "cancel-note", s.busy), U.space(),
+			if not draft and pr.state == "OPEN" then U.button("Comment on GitHub", send, "secondary", "post-inline", disabled) else nil,
+			U.button(action, save, "accent", "save-note", disabled)),
+		if not draft and pr.state == "OPEN" then U.hint("Review comments stay in Zeron until you submit the review.") else nil
 	)
 end
 
 local function card(s, entries, i, agent, save)
 	local entry = entries[i]
 	local editing = s.editDraft == i
-	local name = if agent then `finding-{agent.chat}-{i}` else key(entry.path, entry.side, entry.line)
+	local name = if agent then `finding-{agent.chat}-{i}` else "note-" .. where(entry)
 	local field = if editing then U.field(s, name, entry.body) else nil
 	local function finish()
 		s.buffers[name], s.editDraft = nil, nil
@@ -67,7 +86,7 @@ local function card(s, entries, i, agent, save)
 		entry.excluded = not value
 		save()
 	end
-	local valid = s.anchor(s.files[s.fileFor(entry.path)], entry.line, entry.side) ~= nil
+	local valid = not s.invalid[where(entry)]
 	return U.card(
 		U.row(
 			if not s.preview then Checkbox { name = "Include " .. where(entry), value = function() return not entry.excluded end, on_change = include } else nil,
@@ -90,8 +109,8 @@ function M.drafts(s, entries, agent, save, posted)
 	local chosen, kept, cards, invalid = {}, {}, {}, false
 	for i, entry in entries do
 		if not entry.excluded then
-			table.insert(chosen, { path = entry.path, line = entry.line, side = entry.side, body = entry.body })
-			if not s.anchor(s.files[s.fileFor(entry.path)], entry.line, entry.side) then invalid = true end
+			table.insert(chosen, payload(entry))
+			if s.invalid[where(entry)] then invalid = true end
 		else
 			table.insert(kept, entry)
 		end
@@ -111,7 +130,7 @@ function M.drafts(s, entries, agent, save, posted)
 	local function disabled()
 		field:get()
 		if agent and #chosen == 0 then return true end
-		return s.busy:get() or s.editDraft ~= nil or invalid or pr.state ~= "OPEN"
+		return s.busy:get() or s.loading or s.editDraft ~= nil or invalid or pr.state ~= "OPEN"
 			or (summary() == "" and ((verdict == "COMMENT" and #chosen == 0) or verdict == "REQUEST_CHANGES"))
 	end
 	local function post()
@@ -125,8 +144,30 @@ function M.drafts(s, entries, agent, save, posted)
 		end)
 	end
 	local function toggle()
-		s.preview = not s.preview
-		s.refresh()
+		if s.preview then s.preview = false s.refresh() return end
+		if disabled() then return end
+		local section = s.section
+		s.busy:set(true)
+		s.message = nil
+		ui.task(function()
+			local ok, err = pcall(function()
+				for _, entry in chosen do
+					local n = s.api.locate(pr, entry.path)
+					local file = n and s.api.patch(pr, n)
+					if s.pr ~= pr or s.section ~= section then return end
+					if not s.anchor(file, entry.line, entry.side)
+						or (entry.start_line and not s.anchor(file, entry.start_line, entry.start_side)) then
+						s.invalid[where(entry)] = true
+						invalid = true
+					end
+				end
+			end)
+			s.busy:set(false)
+			if s.pr ~= pr or s.section ~= section then return end
+			if not ok then s.message = Github.reason(err) end
+			s.preview = ok and not invalid
+			s.refresh()
+		end)
 	end
 	local options = { { value = "COMMENT", label = "Comment" } }
 	if not pr.viewerDidAuthor then
@@ -144,7 +185,7 @@ function M.drafts(s, entries, agent, save, posted)
 		ui.effect(function()
 			if s.summary:get() ~= s.savedSummary and s.pr == pr then s.saveDrafts() end
 		end)
-		table.insert(result, U.row(U.title("Your review"), U.space(), U.badge("Local drafts")))
+		table.insert(result, U.row(U.action("arrow-left", "Back to comments", function() s.go("Comments") end, "back-comments"), U.title("Pending review"), U.space(), U.badge("Local drafts")))
 		table.insert(result, Select { name = "Review decision", value = ui.use_state(verdict), options = options, size = "sm", w_full = true,
 			on_change = function(v) s.verdict = v s.refresh() end })
 		table.insert(result, U.note(s.summary, if verdict == "REQUEST_CHANGES" then "Explain the requested changes" else "Review summary", 4))
@@ -155,6 +196,7 @@ function M.drafts(s, entries, agent, save, posted)
 		table.insert(result, U.hint(`{#chosen} of {#entries} {if #entries == 1 then "comment" else "comments"} selected for GitHub`))
 	end
 	for _, item in cards do table.insert(result, item) end
+	if s.busy:get() then table.insert(result, U.loading(if s.preview then "Submitting review" else "Checking selected lines")) end
 	if pr.state ~= "OPEN" then
 		table.insert(result, U.hint("This pull request is closed. Drafts stay in Zeron.", "warning"))
 	end

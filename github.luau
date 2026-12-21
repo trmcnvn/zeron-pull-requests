@@ -2,7 +2,7 @@ local M = {}
 
 local inbox = [[
 query Inbox($query: String!, $after: String) {
-  search(query: $query, type: ISSUE, first: 30, after: $after) {
+  search(query: $query, type: ISSUE, first: 16, after: $after) {
     pageInfo { hasNextPage endCursor }
     issueCount
     nodes { ... on PullRequest {
@@ -13,37 +13,64 @@ query Inbox($query: String!, $after: String) {
   }
 }]]
 
-local detail = [[
-query Pull($owner: String!, $name: String!, $number: Int!, $threads: String, $checks: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      number title url body state isDraft additions deletions changedFiles updatedAt
-      author { login } viewerDidAuthor mergeable mergeStateStatus reviewDecision
-      headRefName baseRefName headRefOid baseRefOid
-      comments(last: 60) { totalCount nodes { id author { login } body createdAt url } }
-      reviews(last: 60) { totalCount nodes { id author { login } body submittedAt state url } }
-      reviewThreads(first: 50, after: $threads) {
-        pageInfo { hasNextPage endCursor }
-        nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isResolved isOutdated viewerCanResolve viewerCanUnresolve
-          comments(first: 50) { totalCount nodes { id author { login } body createdAt url diffHunk replyTo { id author { login } } } }
-        }
+local summary = [[
+number title url state changedFiles updatedAt viewerDidAuthor
+reviewThreads { totalCount }
+comments { totalCount }
+commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
+]]
+
+local description = [[
+body author { login } isDraft mergeable mergeStateStatus reviewDecision headRefName baseRefName
+]]
+
+local paths = [[
+files(first:100, after:$after) { pageInfo { hasNextPage endCursor } nodes { path changeType } }
+]]
+
+local anchors = [[
+reviewThreads(first:100, after:$after) {
+  pageInfo { hasNextPage endCursor }
+  nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isResolved isOutdated
+    comments(first:1) { totalCount nodes { author { login } createdAt url } }
+  }
+}
+]]
+
+local replies = [[
+query Conversations($ids:[ID!]!, $after:String) {
+  nodes(ids:$ids) {
+    ... on PullRequestReviewThread {
+      id viewerCanResolve viewerCanUnresolve viewerCanReply
+      root: comments(first:1) { nodes { diffHunk } }
+      comments(first:12, after:$after) {
+        totalCount pageInfo { hasNextPage endCursor }
+        nodes { id author { login } body createdAt url replyTo { id author { login } } }
       }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state
-        contexts(first: 100, after: $checks) {
-          pageInfo { hasNextPage endCursor }
-          nodes {
-            ... on CheckRun {
-              id databaseId name status conclusion startedAt completedAt detailsUrl url
-              isRequired(pullRequestNumber: $number) annotations { totalCount }
-              checkSuite { workflowRun { databaseId workflow { name } } }
-            }
-            ... on StatusContext { id context state description targetUrl isRequired(pullRequestNumber: $number) }
-          }
-        }
-      } } } }
     }
   }
 }]]
+
+local discussion = [[
+comments(last:10, before:$comments) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt url } }
+reviews(last:10, before:$reviews) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body submittedAt state url } }
+]]
+
+local checks = [[
+commits(last:1) { nodes { commit { statusCheckRollup {
+  contexts(first:50, after:$after) {
+    totalCount pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on CheckRun {
+        id databaseId name status conclusion startedAt completedAt detailsUrl url
+        isRequired(pullRequestNumber:$number) annotations { totalCount }
+        checkSuite { workflowRun { databaseId workflow { name } } }
+      }
+      ... on StatusContext { id context state description targetUrl isRequired(pullRequestNumber:$number) }
+    }
+  }
+} } } }
+]]
 
 function M.trim(text: string): string
 	return (string.gsub(text, "^%s*(.-)%s*$", "%1"))
@@ -172,36 +199,152 @@ function M.new(zeron: any): any
 		return inboxPage(filter .. "/" .. (after or ""), force, filter, after)
 	end
 
-	local pull = memoize(120, 6, function(ref)
+	local function read(ref, operation, fields, pr, after)
 		local owner, name = string.match(ref.repo, "^([^/]+)/(.+)$")
 		local vars = { owner = owner, name = name, number = ref.number }
-		local function fetch(): any
-			local result = graphql(detail, vars)
-			local pr = result.repository and result.repository.pullRequest
-			if not pr then error("Pull request unavailable. Check the URL and your GitHub access.", 0) end
-			return pr
+		local parameters = ""
+		if string.find(fields, "$after", 1, true) then
+			parameters = ", $after: String"
+			vars.after = after
+		elseif operation == "Discussion" then
+			parameters = ", $comments: String, $reviews: String"
+			vars.comments, vars.reviews = pr.moreComments, pr.moreReviews
 		end
-		local pr = fetch()
-		local rollup = M.rollup(pr)
-		local contexts = rollup and rollup.contexts
-		pr.threads = pr.reviewThreads.nodes
-		pr.checks = if contexts then contexts.nodes else {}
-		local moreThreads, moreChecks = pageInfo(pr.reviewThreads), pageInfo(contexts)
-		while moreThreads or moreChecks do
-			vars.threads, vars.checks = moreThreads, moreChecks
-			local page = fetch()
-			if page.headRefOid ~= pr.headRefOid or page.baseRefOid ~= pr.baseRefOid then error("The PR changed while loading. Refresh to review the latest commit.", 0) end
-			if moreThreads then
-				for _, t in page.reviewThreads.nodes do table.insert(pr.threads, t) end
-				moreThreads = pageInfo(page.reviewThreads)
+		local query = "query " .. operation .. "($owner:String!, $name:String!, $number:Int!" .. parameters
+			.. ") { repository(owner:$owner, name:$name) { pullRequest(number:$number) { headRefOid baseRefOid " .. fields .. " } } }"
+		local result = graphql(query, vars)
+		local data = result.repository and result.repository.pullRequest
+		if not data then error("Pull request unavailable. Check the URL and your GitHub access.", 0) end
+		if pr and (pr.headRefOid ~= data.headRefOid or pr.baseRefOid ~= data.baseRefOid) then
+			error("The diff changed. Refresh the pull request to continue.", 0)
+		end
+		return data
+	end
+
+	local index = memoize(600, 3, function()
+		return { files = {}, byPath = {}, patches = {} }
+	end)
+
+	local pull = memoize(120, 6, function(ref, overview)
+		local pr = read(ref, "Pull", if overview then summary .. description else summary)
+		pr.ref, pr.jobs, pr.checks, pr.threads = ref, {}, {}, {}
+		pr.threadCount, pr.commentCount = pr.reviewThreads.totalCount, pr.comments.totalCount
+		pr.index = index(ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid, false)
+		pr.threadsReady = pr.threadCount == 0
+		return pr
+	end)
+
+	function api.pull(ref, force, overview)
+		return pull(ref.url, force, ref, overview)
+	end
+
+	function api.description(pr)
+		local data = read(pr.ref, "Description", description, pr)
+		for key, value in data do pr[key] = value end
+	end
+
+	function api.paths(pr)
+		local tree = pr.index
+		local cursor = tree.cursor
+		local result = read(pr.ref, "Paths", paths, pr, cursor).files
+		if tree.cursor ~= cursor or tree.complete then return end
+		for _, file in result.nodes do
+			local status = if file.changeType == "DELETED" then "removed" else string.lower(file.changeType)
+			table.insert(tree.files, { filename = file.path, status = status })
+			tree.byPath[file.path] = #tree.files
+		end
+		tree.cursor = pageInfo(result)
+		tree.complete = not tree.cursor
+		tree.model = nil
+	end
+
+	function api.locate(pr, path)
+		local tree = pr.index
+		while not tree.byPath[path] and not tree.complete do api.paths(pr) end
+		return tree.byPath[path]
+	end
+
+	function api.patch(pr, n)
+		local tree = pr.index
+		local file = tree.files[n]
+		if file.detail then return file.detail end
+		local data = get(`repos/{pr.ref.repo}/pulls/{pr.number}/files?per_page=1&page={n}`)[1]
+		if not data or data.filename ~= file.filename then
+			error("GitHub returned a different file. Refresh the pull request before reviewing this diff.", 0)
+		end
+		if not file.detail then
+			file.detail = data
+			table.insert(tree.patches, file)
+			if #tree.patches > 16 then table.remove(tree.patches, 1).detail = nil end
+		end
+		return file.detail
+	end
+
+	function api.threads(pr)
+		local cursor = pr.moreThreads
+		local result = read(pr.ref, "Anchors", anchors, pr, cursor).reviewThreads
+		if pr.moreThreads ~= cursor or (not cursor and pr.threadsReady) then return end
+		for _, thread in result.nodes do
+			thread.first = thread.comments.nodes[1] or {}
+			table.insert(pr.threads, thread)
+		end
+		pr.threadsReady, pr.moreThreads = true, pageInfo(result)
+		table.sort(pr.threads, function(a, b)
+			if a.isResolved ~= b.isResolved then return not a.isResolved end
+			if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
+			return (a.first.createdAt or "") > (b.first.createdAt or "")
+		end)
+	end
+
+	function api.conversations(threads, after)
+		local ids, byId = {}, {}
+		for _, t in threads do
+			table.insert(ids, t.id)
+			byId[t.id] = t
+		end
+		local data = graphql(replies, { ids = ids, after = after })
+		for _, node in data.nodes do
+			local t = byId[node.id]
+			if not t or (after and t.more ~= after) then continue end
+			t.viewerCanResolve, t.viewerCanUnresolve, t.viewerCanReply = node.viewerCanResolve, node.viewerCanUnresolve, node.viewerCanReply
+			t.diffHunk = (node.root.nodes[1] or {}).diffHunk
+			if after then
+				for _, c in node.comments.nodes do table.insert(t.comments.nodes, c) end
+			else
+				t.comments = node.comments
 			end
-			if moreChecks then
-				local nextRollup = M.rollup(page)
-				local nextChecks = nextRollup and nextRollup.contexts
-				for _, c in (nextChecks and nextChecks.nodes or {}) do table.insert(pr.checks, c) end
-				moreChecks = pageInfo(nextChecks)
+			t.loaded, t.more = true, pageInfo(node.comments)
+			byId[node.id] = nil
+		end
+		if next(byId) then error("A conversation is unavailable. Refresh the pull request.", 0) end
+	end
+
+	function api.discussion(pr)
+		local data = read(pr.ref, "Discussion", discussion, pr)
+		local events = pr.events or {}
+		for _, name in { "comments", "reviews" } do
+			local key = if name == "comments" then "moreComments" else "moreReviews"
+			if not pr.events or pr[key] then
+				for _, item in data[name].nodes do
+					if name == "comments" or (item.submittedAt and (item.body ~= "" or item.state ~= "COMMENTED")) then
+						table.insert(events, item)
+					end
+				end
+				local info = data[name].pageInfo
+				pr[key] = if info.hasPreviousPage then info.startCursor else nil
 			end
 		end
+		table.sort(events, function(a, b) return (a.submittedAt or a.createdAt) > (b.submittedAt or b.createdAt) end)
+		pr.events = events
+	end
+
+	function api.checks(pr)
+		local cursor = pr.moreChecks
+		local rollup = M.rollup(read(pr.ref, "Checks", checks, pr, cursor))
+		local result = rollup and rollup.contexts
+		if pr.moreChecks ~= cursor or (not cursor and pr.checksReady) then return end
+		pr.checksReady, pr.moreChecks = true, pageInfo(result)
+		for _, check in (result and result.nodes or {}) do table.insert(pr.checks, check) end
 		local rank = { failed = 1, running = 2, passed = 3, skipped = 4 }
 		table.sort(pr.checks, function(a, b)
 			local x, y = rank[M.status(a)], rank[M.status(b)]
@@ -209,43 +352,29 @@ function M.new(zeron: any): any
 			if a.isRequired ~= b.isRequired then return a.isRequired == true end
 			return (a.name or a.context) < (b.name or b.context)
 		end)
-		table.sort(pr.threads, function(a, b)
-			if a.isResolved ~= b.isResolved then return not a.isResolved end
-			if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
-			return ((a.comments.nodes[1] or {}).createdAt or "") > ((b.comments.nodes[1] or {}).createdAt or "")
-		end)
-		pr.ref, pr.jobs = ref, {}
-		return pr
-	end)
-
-	function api.pull(ref, force)
-		return pull(ref.url, force, ref)
 	end
 
-	local filesFor = memoize(600, 3, function(ref)
-		local files = {}
-		local pages = decode(run({ "api", "--hostname", "github.com", `repos/{ref.repo}/pulls/{ref.number}/files?per_page=100`, "--paginate", "--slurp" }))
-		for _, page in pages do
-			for _, file in page do table.insert(files, file) end
-		end
-		return files
-	end)
-
-	function api.files(pr)
-		return filesFor(pr.ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid, false, pr.ref)
+	function api.annotations(ref, id, page)
+		return get(`repos/{ref.repo}/check-runs/{id}/annotations?per_page=10&page={page}`)
 	end
 
-	function api.annotations(ref: any, id: number): any
-		return get(`repos/{ref.repo}/check-runs/{id}/annotations?per_page=100`)
-	end
-
-	function api.job(ref: any, id: string): any
+	function api.job(ref, id)
 		return get(`repos/{ref.repo}/actions/jobs/{id}`)
 	end
 
-	function api.log(ref: any, id: string): string
-		local raw = run({ "api", "--hostname", "github.com", `repos/{ref.repo}/actions/jobs/{id}/logs` })
-		return (string.gsub(raw, "\27%[[%d;]*m", ""))
+	function api.stepLog(ref, job, number)
+		local path = `repos/{ref.repo}/actions/jobs/{job}/steps/{number}/logs`
+		local raw = run({ "api", "--hostname", "github.com", "-H", "X-GitHub-Api-Version: 2026-03-10", path, "--allow-escape-sequences" })
+		raw = string.gsub(raw, "^\239\187\191", "")
+		raw = string.gsub(raw, "\27%][^\7\27]*[\7\27]\\?", "")
+		raw = string.gsub(raw, "\27%[[%d;:?]*[ -/]*[@-~]", "")
+		raw = string.gsub(raw, "[%z\1-\8\11\12\14-\31\127]", "")
+		local lines = {}
+		for line in string.gmatch(raw, "[^\r\n]+") do
+			local value = string.gsub(line, "^%d%d%d%d%-%S+Z ", "")
+			if value ~= "##[endgroup]" then table.insert(lines, value) end
+		end
+		return lines
 	end
 
 	function api.reply(id: string, text: string)
@@ -261,12 +390,24 @@ function M.new(zeron: any): any
 		post(`repos/{ref.repo}/issues/{ref.number}/comments`, { body = text })
 	end
 
-	function api.review(pr: any, event: string, text: string, comments: {any})
+	local function verified(pr)
 		local path = `repos/{pr.ref.repo}/pulls/{pr.number}`
-		local current = get(path)
-		if current.head.sha ~= pr.headRefOid or current.base.sha ~= pr.baseRefOid or current.state ~= "open" then
+		local current = read(pr.ref, "Verify", "state", pr)
+		if current.state ~= "OPEN" then
 			error("The pull request changed. Refresh and check the current diff before posting.", 0)
 		end
+		return path
+	end
+
+	function api.inline(pr, comment)
+		local path = verified(pr)
+		local data = table.clone(comment)
+		data.commit_id = pr.headRefOid
+		return post(path .. "/comments", data)
+	end
+
+	function api.review(pr: any, event: string, text: string, comments: {any})
+		local path = verified(pr)
 		local data = { commit_id = pr.headRefOid, event = event }
 		if text ~= "" then data.body = text end
 		if #comments > 0 then data.comments = comments end

@@ -2,7 +2,6 @@ local Session = require("./session")
 local Github = require("./github")
 local Tabs = require("@ds/tabs")
 local Select = require("@ds/select")
-local Text = require("@ds/text")
 local Button = require("@ds/button")
 local U = require("./ui")
 local Inbox = require("./inbox")
@@ -17,31 +16,24 @@ local Details = {
 
 local function header(s)
 	local pr = s.pr
-	local n = #s.drafts
 	local count = 0
 	for _, check in pr.checks do
 		if Github.status(check) == "failed" then count += 1 end
 	end
-	local actions = ui.row {
-		shrink = 0, gap = "$space.1", items = "center",
-		Button {
-			id = "start-zeron", tone = if s.section == "Agent" then "secondary" else "ghost",
-			size = "sm", label = "Review with Zeron", tooltip = "Review with Zeron",
-			on_click = function() s.go("Agent") end,
-			U.icon("magic-stick", "$accent"),
-			if not s.tiny then Text { "Review with Zeron", style = "caption", tone = "accent" } else nil,
-		},
-		U.button(if n > 0 then `Review · {n}` else "Review", function() s.go("Review") end, "accent", "my-review"),
+	local review = Button {
+		id = "start-zeron", tone = "accent", size = "sm", label = "Review", tooltip = "Review with Zeron",
+		on_click = function() s.go("Agent") end,
+		U.icon("magic-stick", "$accent.text"), "Review",
 	}
-	local nav = ui.use_state(s.section)
+	local nav = ui.use_state(if s.section == "Review" then "Comments" else s.section)
 	local options = {
 		{ value = "Overview", label = "Overview" },
 		{ value = "Code", label = "Code", count = if not s.tiny then pr.changedFiles else nil },
-		{ value = "Comments", label = "Comments", count = if not s.tiny then s.openThreads() else nil },
+		{ value = "Comments", label = "Comments", count = if not s.tiny then pr.threadCount else nil },
 		{ value = "Checks", label = "Checks", count = if count > 0 then count else nil },
 	}
-	local extra = s.section == "Agent" or s.section == "Review"
-	if extra then table.insert(options, { value = s.section, label = if s.section == "Agent" then "Zeron" else "Review" }) end
+	local extra = s.section == "Agent"
+	if extra then table.insert(options, { value = "Agent", label = "Zeron" }) end
 	local function go(value)
 		if s.section ~= value then s.go(value) end
 	end
@@ -52,7 +44,7 @@ local function header(s)
 			w_full = true, items = "center", gap = "$space.2",
 			if not s.tab or not (s.tab.data and s.tab.data.url) then U.action("arrow-left", "All pull requests", home, "back-inbox", s.busy) else nil,
 			U.ell(if s.narrow or s.section == "Overview" then `{pr.ref.repo} #{pr.number}` else `{pr.ref.repo}  /  #{pr.number}   {pr.title}`, true),
-			actions,
+			review,
 		},
 		ui.row {
 			w_full = true, gap = "$space.2", items = "center",
@@ -78,19 +70,19 @@ local Body = ui.component(function(props)
 		}
 	end
 	local function contents()
-		if s.loading then return U.loading("Refreshing pull request") end
-		local report = s.section == "Agent" and s.storage.agent(s.ref.url):peek()
-		local needFiles = s.section == "Code" or (s.section == "Review" and #s.drafts > 0) or (report and report.entries and #report.entries > 0)
-		if needFiles and not s.filesLoaded then
-			if s.fileError then return U.empty("Could not load files", s.fileError, U.button("Retry", function() s.fileError = nil s.refresh() end)) end
-			ui.after(0, s.loadFiles)
-			return U.loading("Reading changed files")
+		local pr = s.pr
+		if s.section == "Overview" and pr.body == nil then
+			return U.wait(s, "description", "Reading description", function() s.api.description(pr) end)
+		end
+		if s.section == "Checks" and not pr.checksReady then
+			return U.wait(s, "checks", "Reading checks", function() s.api.checks(pr) end)
 		end
 		return Details[s.section](s)
 	end
 	return ui.column {
 		id = "review-view", w_full = true, h_full = true, min_h = 0,
 		header(s), U.line(),
+		if s.loading then U.loading("Refreshing pull request") else nil,
 		if s.message then U.pad(U.hint(s.message, "danger"), true) else nil,
 		contents(),
 	}

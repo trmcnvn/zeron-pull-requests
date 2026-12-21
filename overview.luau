@@ -18,7 +18,7 @@ end
 
 return function(s)
 	local pr = s.pr
-	local body = Github.trim(string.gsub(pr.body or "", "<!%-%-.-%-%->", ""))
+	local body = Github.trim(U.visible(pr.body))
 	return U.scroll(ui.column {
 		w_full = true, items = "center",
 		ui.column { max_w = 980, w_full = true, p = if s.narrow then "$space.3" else "$space.6", gap = "$space.4",

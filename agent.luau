@@ -1,6 +1,7 @@
 local Github = require("./github")
 local Review = require("./review")
-local Select = require("@ds/select")
+local Composer = require("@ds/composer")
+local Dictation = require("@ds/dictation")
 local Tabs = require("@ds/tabs")
 local U = require("./ui")
 
@@ -54,52 +55,66 @@ function M.register(zeron, storage)
 	}
 end
 
-local function models(s)
-	if not s.catalog then
-		s.catalog = { { label = "Zeron default", value = "default" } }
-		s.model = "default"
-		s.readingModels = true
-		ui.after(0, function()
-			ui.task(function()
-				for _, h in { { "codex", "Codex" }, { "claude-code", "Claude Code" } } do
-					local ok, list = pcall(function() return s.zeron.models(h[1]):await() end)
-					if ok and list then
-						for _, model in list do
-							if model.id then
-								table.insert(s.catalog, { value = h[1] .. "/" .. model.id, group = h[2], label = model.label or model.id })
-							end
-						end
-					end
+local harnesses = {
+	{ id = "codex", label = "Codex", mark = "openai" },
+	{ id = "claude-code", label = "Claude Code", mark = "claude" },
+}
+
+local function choices(zeron)
+	local result = { { value = "default", label = "Zeron default", harness = harnesses[1].id } }
+	for _, h in harnesses do
+		local ok, list = pcall(function() return zeron.models(h.id):await() end)
+		if ok and list then
+			for _, model in list.models or list do
+				if type(model) ~= "table" or not model.id then continue end
+				local levels = {}
+				for _, level in model.reasoningLevels or model.reasoning_levels or model.efforts or {} do
+					if type(level) == "string" then
+						table.insert(levels, { value = level, label = if level == "xhigh" then "Extra high" else string.upper(string.sub(level, 1, 1)) .. string.sub(level, 2) })
+					elseif level.value then table.insert(levels, level) end
 				end
-				s.readingModels = false
-				s.refresh()
-			end)
-		end)
+				table.insert(result, {
+					value = h.id .. "/" .. model.id, harness = h.id, label = model.label or model.id,
+					efforts = levels, effort = model.defaultEffort or model.default_effort,
+				})
+			end
+		end
 	end
-	return U.col(
-		U.label("Model"),
-		Select { name = "Review model", value = ui.use_state(s.model), options = s.catalog, w_full = true, size = "sm",
-			on_change = function(value) s.model = value end },
-		if s.readingModels then U.hint("Loading available models…")
-		elseif #s.catalog == 1 then U.hint("Model list unavailable. The chat will use your Zeron default.") else nil
-	)
+	return result
 end
 
 local function setup(s, existing)
 	local pr = s.pr
 	local focus = U.field(s, "review-prompt", defaultPrompt)
-	local mode = if pr.state == "OPEN" then s.destination or "local" else "local"
-	local function launch()
-		local text = Github.trim(focus:peek())
-		if s.busy:peek() or text == "" then return end
-		local harness, model = string.match(s.model, "^([^/]+)/(.+)$")
-		local opts = { prompt = prompt(pr, text, mode), harness = harness, model = model }
+	local mode = ui.use_state(if pr.state == "OPEN" then s.destination or "local" else "local")
+	local model, effort = ui.use_state(s.model), ui.use_state(s.effort)
+	local opened, loading = ui.use_state(false), ui.use_state(false)
+	local catalog = ui.use_state(s.catalog or {})
+	ui.effect(function()
+		s.model, s.effort = model:get(), effort:get()
+		if not opened:get() or s.catalog or loading:peek() then return end
+		loading:set(true)
+		ui.task(function()
+			local list = choices(s.zeron)
+			if #list > 1 then s.catalog = list end
+			catalog:set(list)
+			loading:set(false)
+		end)
+	end)
+	local function disabled() return s.busy:get() or s.loading end
+	local spoken = Dictation.bind(focus, disabled)
+	local function launch(input)
+		local text, destination = Github.trim(input), mode:peek()
+		if s.busy:peek() or s.loading or text == "" then return end
+		local harness, name = string.match(model:peek() or "", "^([^/]+)/(.+)$")
+		local opts = { prompt = prompt(pr, text, destination), harness = harness, model = name, effort = if name then effort:peek() else nil }
 		s.busy:set(true)
 		s.message = nil
 		ui.task(function()
 			local ok, result = pcall(function() return s.zeron.new_chat(opts):await() end)
 			s.busy:set(false)
 			if not ok or not result or not result.chat then
+				s.buffers["review-prompt"] = input
 				s.message = "Could not start a review. " .. Github.reason(result)
 				s.refresh()
 				return
@@ -107,37 +122,40 @@ local function setup(s, existing)
 			local url, chat = pr.ref.url, result.chat
 			s.storage.chat(chat):set(url)
 			s.storage.agent(url):set({
-				chat = chat, mode = mode, head = pr.headRefOid, base = pr.baseRefOid,
-				status = if mode == "github" then "waiting" else "local",
+				chat = chat, mode = destination, head = pr.headRefOid, base = pr.baseRefOid,
+				status = if destination == "github" then "waiting" else "local",
 			})
 			s.storage.recent:set(url)
+			s.buffers["review-prompt"] = nil
 			s.agentPage, s.destination = nil, "local"
 			s.refresh()
 			s.zeron.open({ session = chat })
 		end)
 	end
-	return U.col(
+	return ui.column {
+		w_full = true, gap = "$space.4",
 		U.row(U.title("Review with Zeron"), U.space(), U.badge(string.sub(pr.headRefOid, 1, 7))),
 		U.label(pr.title),
-		U.hint(`{pr.ref.repo} #{pr.number} · {pr.changedFiles} files · {s.openThreads()} open {if s.openThreads() == 1 then "thread" else "threads"}`),
-		U.line(),
-		models(s),
-		U.label("Review prompt"),
-		U.note(focus, "Review prompt", 5),
-		U.hint("Zeron includes the PR link and both commit IDs. The agent receives read-only instructions."),
-		U.line(),
-		U.label("Where should the review go?"),
-		if pr.state == "OPEN" then Tabs { value = ui.use_state(mode), options = destinations, size = "sm", look = "pill", label = "Review destination",
-			on_change = function(value) s.destination = value s.refresh() end }
+		if pr.state == "OPEN" then Tabs { value = mode, options = destinations, size = "sm", look = "pill", label = "Review destination",
+			on_change = function(value) s.destination = value end }
 		else U.hint("This PR is closed. Only Zeron chat is available."),
-		if mode == "github" then U.hint("Get draft comments here. Edit and select them, then preview before you post on GitHub.")
-			else U.hint("Keep the findings in your Zeron chat. Nothing is posted to GitHub."),
+		U.hint(function()
+			return if mode:get() == "github" then "Zeron returns drafts here. Choose what to post on GitHub after the review."
+				else "Keep the findings in the review chat. Nothing is posted to GitHub."
+		end),
 		if existing then U.hint("Starting again replaces the previous review here. Its chat remains available.", "warning") else nil,
-		U.row(
-			if existing then U.button("Back", function() s.agentPage = nil s.refresh() end, "ghost") else nil,
-			U.space(), U.button("Start review chat", launch, "accent", "launch-review", function() return s.busy:get() or Github.trim(focus:get()) == "" end)
-		)
-	)
+		Composer {
+			value = focus, placeholder = "What should Zeron review?", model = model, effort = effort, harnesses = harnesses, models = catalog,
+			model_open = opened, models_loading = function() return loading:get() end, menus_below = true,
+			model_label = function() return "Zeron default" end, drop_overlay = false, on_send = launch,
+			disabled = disabled, dictation = if spoken and spoken.mic then spoken else nil,
+			on_dictate = function() s.zeron.toast("Dictation is unavailable in this panel.") end,
+			on_attach = function() s.zeron.toast("You can attach files in the review chat after it opens.") end,
+		},
+		U.hint("Send to start a new chat. Zeron includes the PR link and both commit IDs."),
+		ui.show(function() return s.busy:get() end, function() return U.loading("Starting review chat") end),
+		if existing then U.button("Back", function() s.agentPage = nil s.refresh() end, "ghost") else nil,
+	}
 end
 
 local function reportView(s, report)
