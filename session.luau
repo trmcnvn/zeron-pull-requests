@@ -201,7 +201,7 @@ function M.new(zeron, api, storage, props)
 
 	local function deepLink(ref)
 		local suffix = ref.suffix or ""
-		if string.match(suffix, "^/files") then s.section = "Code" end
+		if string.match(suffix, "^/files") or string.match(suffix, "^/changes") then s.section = "Code" end
 		if string.match(suffix, "^/checks") or string.find(suffix, "check_run_id=", 1, true) then
 			s.section = "Checks"
 			s.checkRun = tonumber(string.match(suffix, "check_run_id=(%d+)"))

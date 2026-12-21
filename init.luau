@@ -1,5 +1,6 @@
 local zeron = require("./zeron")("pr-review")
 local Github = require("./github")
+local PullLink = require("./pull_link")
 local Agent = require("./agent")
 local PanelHome = require("@ds/panel_home")
 local Links = require("@ds/links")
@@ -18,6 +19,8 @@ Links.opener = function(url)
 	return true
 end
 
+ui.override { module = "@app/screens/shell/plugin_links", with = "./plugin_links" }
+
 Agent.register(zeron, storage)
 
 zeron.page {
@@ -32,15 +35,8 @@ zeron.tab("pr-review", function(tab)
 end)
 
 local function openTab(panel, ref)
-	local session = panel.session
-	local url = ref and ref.url
-	local target = if ref then url .. ref.suffix else nil
-	local report = url and storage.agent(url):peek()
-	panel.open_tab {
-		kind = "pr-review", icon = "pull-request",
-		title = if ref then `{ref.repo} #{ref.number}` else "PR Review",
-		data = { url = target, key = target or "inbox", review = report and report.chat == session },
-	}
+	local report = ref and storage.agent(ref.url):peek()
+	panel.open_tab(PullLink.tab(ref, report and report.chat == panel.session))
 end
 
 zeron.tool {

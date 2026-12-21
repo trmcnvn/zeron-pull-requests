@@ -2,6 +2,12 @@
 
 Sign in to the GitHub CLI on this device. Open **PR Review** from the Zeron sidebar or a chat’s details panel. Paste a GitHub PR link, `owner/repo#number` or `owner/repo` in the inbox. The chat panel uses its linked PR when available.
 
+## Open links from a chat
+
+Click a GitHub pull request link to open **PR Review** beside the chat. Click the same link again to return to its tab. Links to changed files, checks and comments open their respective views. **Open on GitHub** and other web links follow your browser preference.
+
+Zeron asks for `ui.replace` because the plugin wraps `@app/screens/shell/plugin_links`. The replacement runs with Zeron’s privileges. To restore the usual link behavior, turn off **Settings → Plugins → PR Review → Open pull request links in PR Review**. You can still use the sidebar and the chat panel.
+
 ## Read a pull request
 
 - **Overview** shows the description and one merge status badge.
@@ -31,4 +37,4 @@ Select **Review**. Edit the prompt, choose a destination and use the default mod
 - **Zeron only** keeps findings in the chat. This is the default. The selected model provider processes the review.
 - **GitHub review** returns proposed inline comments to Zeron. Open **Resume review** or use **PR Review** in the review chat. Edit, select and preview findings before posting.
 
-The chat tool `pr_review__open_pull_request` opens a PR in the current chat panel. Only the matching review chat can return drafts through `pr_review__draft_review`. That tool cannot publish. This plugin leaves the built-in GitHub integration and link handling unchanged.
+The chat tool `pr_review__open_pull_request` opens a PR in the current chat panel. Only the matching review chat can return drafts through `pr_review__draft_review`. That tool cannot publish.

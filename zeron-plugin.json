@@ -16,30 +16,42 @@
     "github",
     "commands",
     "messages.send",
-    "tools"
+    "tools",
+    "ui.replace"
+  ],
+  "settings": [
+    {
+      "default": true,
+      "description": "Open GitHub pull requests beside the chat. Other links follow your browser setting.",
+      "id": "open_pr_links",
+      "kind": "switch",
+      "label": "Open pull request links in PR Review"
+    }
   ],
   "signature": {
     "files": {
-      "README.md": "0d4cd3eaee70ae417483c6d95757e7c50eb298f046b8c968975767a4d7daf5a6",
+      "README.md": "dfe65002e91e3401a7cf8d69a5bb817315ab27f4307d87af4348b9be7605fcfb",
       "agent.luau": "7b9cc907ef04b55f9f17833a911f3f9c7fb5903d140aaba67536e67ee8f5d42c",
       "assets/icons/claude-mark.svg": "3bb7e0ead26c7cef3be21b61e65e6ddc62a8958e0f4d0e1d940d9fe910b8e5d4",
       "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
       "checks.luau": "f82a74c081c7ee4d894be1a1cf8bd9b0de472d2299e5a1f94e406d96a5b13530",
       "code.luau": "f475b4b676f6391eea82cf9161c5ed4a2fbf919ccec24be1faa974c360d35bf3",
-      "github.luau": "4ae2b0ff2cff34cfc308b5c636dc33c962452d50502473a9c13d8f42267a7740",
+      "github.luau": "fc3f607be9b17c500397e1301aed9e61eadb2284e7703bd4b62215fd28d96af9",
       "inbox.luau": "4786e1b33fe4eab8e34936ea726ae849ccfdec7853a0ef8a09bc198fae4ec42e",
-      "init.luau": "d6a2dafa6618daad6426bae02bdf79fba3daf0cd21f2e3a54f54678aea2c23db",
+      "init.luau": "cef392c95c5f8cd7d52ec280763e4e0e4b662cec46cd76a4dc0820cb97dbd1a5",
       "merge.luau": "9390ba2d55f5b5534a488e460e7324b5187e809a6b2f5c7278089df4d4e6e5bc",
       "overview.luau": "375a108757b3eb4ab45fd4092c376fca255eb7c61ba2f4fdf72451413ff7a20f",
       "page.luau": "8d3dea4da69b5f968c19e6dac113329fd6b1e64c1469e54c250495dd7e6b155e",
+      "plugin_links.luau": "7bfc99bca962c625c3b38d4acfa47926a4227350a6fc2bc46cbb8db1d21b7bc7",
+      "pull_link.luau": "424aa2a458cdc94ebe686e9453f0aa55741f039b744710bad17562262a6cd1bf",
       "review.luau": "0cfb31134aec6051f02ffd091336c9f9a563f8c52974f5e10c2210241aaed57f",
-      "session.luau": "61108f7f29672c7159b4b68ff7e022f7c4cdeb8c0bd1439438f77014cc534d36",
+      "session.luau": "bc8843f516cbf7aa6d6acc214c923e33b2e06f70809cb4386eba6b127daeb5be",
       "threads.luau": "0031e8b75be99f781f548f01a7e27301215b61fb6b4aedf2aeafcf1c74800f02",
       "ui.luau": "1a49b3ced1ada7d70cb67ea038960d92ee97d50b9fea7b53254fff4c6af2a333",
       "zeron.luau": "66b8049da842b0dcd38bedd461c74ae3aa0863249032a1246a4086fea44d6185"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "KB3gtSpmSImZYpdBFjMg1fsWm4akX_PunQPFrvcQVL2ui9SOWpMi_xv51KpEsJ9bClTmkcX9rzJhZdQjHTHfAQ"
+    "sig": "dHUxsGrH7fniXG-ctN3tBNWqtzl7b52usOXQurmoJJmAjrSc7U6KFKZUHMywcueXxSnV0siPU1d_XxymIT6_DA"
   },
   "tools": [
     {
@@ -110,5 +122,10 @@
       "name": "open_pull_request"
     }
   ],
-  "version": "0.1.0"
+  "ui": {
+    "replace": [
+      "@app/screens/shell/plugin_links"
+    ]
+  },
+  "version": "0.2.0"
 }

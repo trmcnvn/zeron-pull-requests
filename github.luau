@@ -1,3 +1,5 @@
+local PullLink = require("./pull_link")
+
 local M = {}
 
 local inbox = [[
@@ -85,20 +87,8 @@ end
 
 function M.parse(text: string): any
 	local value = M.trim(text)
-	local repo, number, suffix = string.match(value, "^https://github%.com/([%w_.%-]+/[%w_.%-]+)/pull/(%d+)(.*)$")
-	if not repo then
-		repo, number = string.match(value, "^([%w_.%-]+/[%w_.%-]+)#(%d+)$")
-		suffix = ""
-	end
-	if not repo or not number or not tonumber(number) or tonumber(number) < 1 or tonumber(number) > 2147483647 then
-		return nil
-	end
-	if (suffix ~= "" and not string.match(suffix, "^[/?#]")) or string.find("/" .. repo .. "/", "/%.%.?/") then
-		return nil
-	end
-	local canonical = string.lower(repo)
-	local n = tonumber(number)
-	return { repo = canonical, number = n, url = `https://github.com/{canonical}/pull/{n}`, suffix = suffix }
+	local repo, number = string.match(value, "^([%w_.%-]+/[%w_.%-]+)#(%d+)$")
+	return PullLink.parse(if repo then `https://github.com/{repo}/pull/{number}` else value)
 end
 
 function M.reason(why: any): string
