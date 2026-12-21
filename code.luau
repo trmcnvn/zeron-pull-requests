@@ -61,7 +61,8 @@ local function toolbar(s, file, tree, total, split)
 	end
 	local function toggleView(value)
 		s.viewed[path] = if value then true else nil
-		s.storage.viewed(s.ref.url):set({ head = s.pr.headRefOid, base = s.pr.baseRefOid, files = s.viewed })
+		s.viewVersion += 1
+		s.storage.viewed(s.ref.url):set({ head = s.pr.headRefOid, base = s.pr.baseRefOid, files = s.viewed, version = s.viewVersion })
 		s.refresh()
 	end
 	local function toggleSplit()

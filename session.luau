@@ -114,24 +114,55 @@ function M.new(zeron, api, storage, props)
 	end
 
 	function s.saveDrafts()
-		storage.drafts(s.ref.url):set({ head = s.pr.headRefOid, base = s.pr.baseRefOid, entries = s.drafts, summary = s.summary:peek(), older = s.older })
+		s.draftVersion += 1
+		s.savedSummary = s.summary:peek()
+		storage.drafts(s.ref.url):set({
+			head = s.pr.headRefOid, base = s.pr.baseRefOid, version = s.draftVersion,
+			entries = s.drafts, summary = s.savedSummary, older = s.older,
+		})
 	end
 
 	s.diffOffset = ui.use_state(0)
 	s.fileOffset = ui.use_state(0)
 	s.summary = ui.use_state("")
-	local function readDrafts(pr)
-		local saved = storage.drafts(s.ref.url):peek()
+	local function current(saved, pr)
+		return saved and saved.head == pr.headRefOid and saved.base == pr.baseRefOid
+	end
+
+	local function readDrafts(pr, saved)
+		s.draftVersion = saved and saved.version or 0
 		s.drafts, s.older = {}, saved and saved.older
-		if saved and saved.head == pr.headRefOid and saved.base == pr.baseRefOid then
+		s.savedSummary = ""
+		if current(saved, pr) then
 			for _, entry in saved.entries or {} do table.insert(s.drafts, table.clone(entry)) end
-			s.summary:set(saved.summary or "")
+			s.savedSummary = saved.summary or ""
 		elseif saved and (#(saved.entries or {}) > 0 or (saved.summary or "") ~= "") then
 			s.older = { head = saved.head, base = saved.base, entries = saved.entries, summary = saved.summary }
 		end
-		local seen = storage.viewed(s.ref.url):peek()
-		s.viewed = if seen and seen.head == pr.headRefOid and seen.base == pr.baseRefOid then table.clone(seen.files or {}) else {}
+		s.summary:set(s.savedSummary)
 	end
+
+	local function readViewed(pr, seen)
+		s.viewVersion = seen and seen.version or 0
+		s.viewed = if current(seen, pr) then table.clone(seen.files or {}) else {}
+	end
+
+	ui.effect(function()
+		s.tick:get()
+		local pr = s.pr
+		if not pr then return end
+		local saved = storage.drafts(pr.ref.url):get()
+		local seen = storage.viewed(pr.ref.url):get()
+		local draftsChanged = current(saved, pr) and (saved.version or 0) > s.draftVersion
+		local viewedChanged = current(seen, pr) and (seen.version or 0) > s.viewVersion
+		if draftsChanged then
+			readDrafts(pr, saved)
+			if s.section == "Review" then s.preview, s.editDraft = false, nil end
+			if s.drawer and s.drawer.draft then s.drawer = nil end
+		end
+		if viewedChanged then readViewed(pr, seen) end
+		if draftsChanged or viewedChanged then s.refresh() end
+	end)
 
 	local function deepLink(ref)
 		local suffix = ref.suffix or ""
@@ -204,8 +235,8 @@ function M.new(zeron, api, storage, props)
 				local revision = ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid
 				s.buffers = s.history[revision] or {}
 				s.history[revision] = s.buffers
-				s.summary:set("")
-				readDrafts(pr)
+				readDrafts(pr, storage.drafts(ref.url):peek())
+				readViewed(pr, storage.viewed(ref.url):peek())
 				if changed then
 					s.section, s.line, s.drawer, s.chunk, s.preview = "Overview", nil, nil, 0, false
 					s.verdict, s.agentPage, s.destination = "COMMENT", nil, "local"

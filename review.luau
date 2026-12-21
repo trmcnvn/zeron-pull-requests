@@ -141,13 +141,8 @@ function M.drafts(s, entries, agent, save, posted)
 	elseif agent then
 		table.insert(result, U.note(field, "Review summary", 2))
 	else
-		local last = s.summary:peek()
 		ui.effect(function()
-			local nextValue = s.summary:get()
-			if last ~= nextValue and s.pr == pr then
-				last = nextValue
-				s.saveDrafts()
-			end
+			if s.summary:get() ~= s.savedSummary and s.pr == pr then s.saveDrafts() end
 		end)
 		table.insert(result, U.row(U.title("Your review"), U.space(), U.badge("Local drafts")))
 		table.insert(result, Select { name = "Review decision", value = ui.use_state(verdict), options = options, size = "sm", w_full = true,
