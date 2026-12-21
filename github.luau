@@ -42,14 +42,15 @@ local paths = [[
 files(first:100, after:$after) { pageInfo { hasNextPage endCursor } nodes { path changeType } }
 ]]
 
-local anchors = [[
-reviewThreads(first:100, after:$after) {
-  totalCount pageInfo { hasNextPage endCursor }
+local locations = [[ {
+  totalCount pageInfo { hasPreviousPage startCursor }
   nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isResolved isOutdated
-    comments(first:1) { totalCount nodes { author { login } createdAt url } }
+    comments(first:1) { totalCount nodes { author { login } createdAt url pullRequestReview { id submittedAt } } }
   }
 }
 ]]
+local anchors = "reviewThreads(last:100, before:$before)" .. locations
+local recentThreads = "reviewThreads(last:16, before:$before)" .. locations
 
 local replies = [[
 query Conversations($ids:[ID!]!, $after:String, $context:Boolean!, $bodies:Boolean!) {
@@ -59,7 +60,7 @@ query Conversations($ids:[ID!]!, $after:String, $context:Boolean!, $bodies:Boole
       root: comments(first:1) @include(if:$context) { nodes { diffHunk } }
       comments(first:12, after:$after) @include(if:$bodies) {
         totalCount pageInfo { hasNextPage endCursor }
-        nodes { id author { login } body createdAt url replyTo { author { login } } }
+        nodes { id author { login } body createdAt url replyTo { author { login } } pullRequestReview { commit { abbreviatedOid url } } }
       }
     }
   }
@@ -83,18 +84,6 @@ timelineItems(last:16, before:$before, itemTypes:[PULL_REQUEST_COMMIT, ISSUE_COM
   }
 }
 ]]
-
-local reviewComments = [[
-query ReviewComments($id:ID!, $after:String) {
-  node(id:$id) {
-    ... on PullRequestReview {
-      comments(first:6, after:$after) {
-        pageInfo { hasNextPage endCursor }
-        nodes { path line originalLine body url replyTo { author { login } } }
-      }
-    }
-  }
-}]]
 
 local checks = [[
 commits(last:1) { nodes { commit { statusCheckRollup {
@@ -264,8 +253,9 @@ function M.new(zeron: any): any
 		if string.find(fields, "$after", 1, true) then
 			parameters = ", $after: String"
 			vars.after = cursor
-		elseif string.find(fields, "$before", 1, true) then
-			parameters = ", $before: String"
+		end
+		if string.find(fields, "$before", 1, true) then
+			parameters ..= ", $before: String"
 			vars.before = cursor
 		end
 		local query = "query " .. operation .. "($owner:String!, $name:String!, $number:Int!" .. parameters
@@ -294,16 +284,13 @@ function M.new(zeron: any): any
 
 	local function addThreads(pr, cursor, result)
 		if pr.moreThreads ~= cursor or (not cursor and pr.threadsReady) then return end
-		for _, thread in result.nodes do
+		local threads = result.nodes
+		for _, thread in threads do
 			thread.first = thread.comments.nodes[1] or {}
-			table.insert(pr.threads, thread)
 		end
-		pr.threadsReady, pr.moreThreads = true, pageInfo(result)
-		table.sort(pr.threads, function(a, b)
-			if a.isResolved ~= b.isResolved then return not a.isResolved end
-			if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
-			return (a.first.createdAt or "") > (b.first.createdAt or "")
-		end)
+		table.move(pr.threads, 1, #pr.threads, #threads + 1, threads)
+		pr.threads, pr.threadsReady, pr.threadCount = threads, true, result.totalCount
+		pr.moreThreads = if result.pageInfo.hasPreviousPage then result.pageInfo.startCursor else nil
 	end
 
 	local function addPaths(tree, cursor, result)
@@ -349,9 +336,9 @@ function M.new(zeron: any): any
 		return file.detail
 	end
 
-	function api.threads(pr)
+	function api.threads(pr, timeline)
 		local cursor = pr.moreThreads
-		local result = read(pr.ref, "Anchors", anchors, pr, cursor).reviewThreads
+		local result = read(pr.ref, "Anchors", if timeline then recentThreads else anchors, pr, cursor).reviewThreads
 		addThreads(pr, cursor, result)
 	end
 
@@ -402,19 +389,10 @@ function M.new(zeron: any): any
 
 	function api.activity(pr)
 		local cursor = pr.moreActivity
-		local result = read(pr.ref, "Activity", activity, pr, cursor).timelineItems
-		addActivity(pr, cursor, result)
-	end
-
-	function api.reviewComments(item)
-		local cursor = item.moreInline
-		local data = graphql(reviewComments, { id = item.id, after = cursor })
-		if not data.node or not data.node.comments then error("Review unavailable. Refresh the pull request.", 0) end
-		if cursor ~= item.moreInline or (not cursor and item.inline) then return end
-		local result = data.node.comments
-		item.inline = item.inline or {}
-		for _, comment in result.nodes do table.insert(item.inline, comment) end
-		item.moreInline = pageInfo(result)
+		local fields = if cursor or pr.threadsReady then activity else activity .. recentThreads
+		local data = read(pr.ref, "Activity", fields, pr, cursor)
+		if data.reviewThreads then addThreads(pr, nil, data.reviewThreads) end
+		addActivity(pr, cursor, data.timelineItems)
 	end
 
 	local function addChecks(pr, cursor, data)
@@ -439,8 +417,8 @@ function M.new(zeron: any): any
 	end
 
 	local pull, cached = memoize(120, 6, function(ref, section, needPaths)
-		local threads = section == "Code" or section == "Threads"
-		local fields = summary .. (if threads then anchors else "reviewThreads { totalCount } ")
+		local threads = if section == "Code" or section == "Threads" then anchors elseif section == "Activity" then recentThreads else nil
+		local fields = summary .. (threads or "reviewThreads { totalCount } ")
 		fields ..= if section == "Checks" then checks else checkSummary
 		if section == "Overview" then fields ..= description
 		elseif section == "Activity" then fields ..= activity

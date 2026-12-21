@@ -12,6 +12,7 @@ function M.new(zeron, api, storage, props)
 		inbox = {}, history = resume and resume.history or {}, busy = ui.use_state(false), buffers = {},
 		inboxOffset = ui.use_state(resume and resume.inboxOffset or 0), overviewOffset = ui.use_state(0),
 		activityOffset = ui.use_state(0), activityAtEnd = ui.use_state(false),
+		threadTick = ui.use_state(0),
 		checksOffset = ui.use_state(0), stepOffset = ui.use_state(0),
 		section = "Overview", split = false, filterThreads = "All", checkScope = "All",
 	}
@@ -44,6 +45,10 @@ function M.new(zeron, api, storage, props)
 
 	function s.refresh()
 		if active then s.tick:set(s.tick:peek() + 1) end
+	end
+
+	function s.refreshThreads()
+		if s.section == "Activity" then s.threadTick:set(s.threadTick:peek() + 1) else s.refresh() end
 	end
 
 	function s.go(section)
@@ -93,7 +98,7 @@ function M.new(zeron, api, storage, props)
 		else s.refresh() end
 	end
 
-	function s.request(key, load)
+	function s.request(key, load, refresh)
 		if s.loading or s.requests[key] then return end
 		local pr, requests = s.pr, s.requests
 		requests[key] = true
@@ -101,7 +106,7 @@ function M.new(zeron, api, storage, props)
 			local ok, why = pcall(load)
 			if not active or requests ~= s.requests or pr ~= s.pr then return end
 			requests[key] = if ok then nil else Github.reason(why)
-			s.refresh()
+			if refresh then refresh() else s.refresh() end
 		end)
 	end
 

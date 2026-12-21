@@ -148,22 +148,24 @@ function U.loading(label)
 	}
 end
 
-function U.wait(s, key, label, load)
+function U.wait(s, key, label, load, refresh)
+	refresh = refresh or s.refresh
 	local errorText = s.requests[key]
 	if type(errorText) == "string" then
 		return U.empty("Could not load data", errorText, U.button("Retry", function()
 			s.requests[key] = nil
-			s.request(key, load)
-			s.refresh()
+			s.request(key, load, refresh)
+			refresh()
 		end, "secondary", "retry-" .. key))
 	end
-	s.request(key, load)
+	s.request(key, load, refresh)
 	return U.loading(label)
 end
 
-function U.more(s, key, label, load)
-	if s.requests[key] then return U.wait(s, key, "Loading more", load) end
-	return U.button(label, function() s.request(key, load) s.refresh() end, "ghost", "more-" .. key)
+function U.more(s, key, label, load, refresh)
+	refresh = refresh or s.refresh
+	if s.requests[key] then return U.wait(s, key, "Loading more", load, refresh) end
+	return U.button(label, function() s.request(key, load, refresh) refresh() end, "ghost", "more-" .. key)
 end
 
 function U.line()

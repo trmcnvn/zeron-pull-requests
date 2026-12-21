@@ -29,7 +29,7 @@ local function compose(s, thread)
 	local field = U.field(s, key)
 	local function cancel()
 		s.replyTo[id], s.buffers[key] = nil, nil
-		s.refresh()
+		if thread then s.refreshThreads() else s.refresh() end
 	end
 	local function send()
 		local body = Github.trim(field:peek())
@@ -49,8 +49,8 @@ local function compose(s, thread)
 		w_full = true, gap = "$space.3", shrink = 0, on_resize = if show then U.showEditor() else nil,
 		if target then U.hint("Reply to @" .. target) else nil,
 		U.note(field, if thread then "Write a reply" else "Add a comment", 3),
-		U.row(if thread or target then U.button("Cancel", cancel, "ghost", "cancel-reply", s.busy) else nil,
-			U.space(), U.button(if thread then "Reply on GitHub" else "Comment on GitHub", send, "accent", "post-comment", function()
+		U.row(if thread or target then U.button("Cancel", cancel, "ghost", if thread then "cancel-" .. key else "cancel-reply", s.busy) else nil,
+			U.space(), U.button(if thread then "Reply on GitHub" else "Comment on GitHub", send, "accent", if thread then "post-" .. key else "post-comment", function()
 				return s.busy:get() or s.loading or Github.trim(field:get()) == ""
 			end))
 	}
@@ -101,38 +101,6 @@ local function revision(s, commit)
 	}
 end
 
-local function inlineComments(s, item)
-	local count = item.comments.totalCount
-	local key = "inline-" .. item.id
-	local expanded = s.folded[item.id] == false
-	local function toggle()
-		s.folded[item.id] = expanded
-		s.refresh()
-	end
-	local function load() s.api.reviewComments(item) end
-	local title = `{count} inline {if count == 1 then "comment" else "comments"}`
-	local rows = {
-		ui.row { w_full = true, Button {
-			id = key, size = "xs", tone = "ghost", label = title, on_click = toggle,
-			U.icon(if expanded then "alt-arrow-down" else "alt-arrow-right"), title,
-		} },
-	}
-	if expanded then
-		if not item.inline then table.insert(rows, U.wait(s, key, "Loading comments", load)) end
-		for _, comment in item.inline or {} do
-			local line = comment.line or comment.originalLine
-			local location = if line then `{comment.path}:{line}` else comment.path
-			table.insert(rows, U.col(U.line(),
-				U.row(U.mono(location, "primary"), U.space(),
-					U.action("arrow-up-right", "Open comment on GitHub", function() s.zeron.open_url(comment.url) end)),
-				if comment.replyTo then U.hint("Replied to @" .. U.author(comment.replyTo.author)) else nil,
-				U.md(commentBody(comment.body))))
-		end
-		if item.moreInline then table.insert(rows, U.more(s, key, "More inline comments", load)) end
-	end
-	return ui.column { w_full = true, gap = "$space.3", table.unpack(rows) }
-end
-
 local function post(s, thread, item, i)
 	local name = U.author(item.author)
 	local body = commentBody(item.body)
@@ -146,10 +114,14 @@ local function post(s, thread, item, i)
 			s.buffers[key] = text .. (if text ~= "" then "\n\n" else "") .. "> " .. excerpt .. "\n\n"
 		end
 		s.replyTo[id], s.revealReply = name, id
-		if not thread then s.activityTarget = "latest" end
-		s.refresh()
+		if thread then
+			s.refreshThreads()
+		else
+			s.activityTarget = "latest"
+			s.refresh()
+		end
 	end
-	local commit = item.commit or item.afterCommit
+	local commit = item.commit or item.afterCommit or (item.pullRequestReview and item.pullRequestReview.commit)
 	local tone = if item.state == "APPROVED" then "success" elseif item.state == "CHANGES_REQUESTED" then "danger" else "neutral"
 	local actions = ui.row {
 		items = "center", gap = "$space.1", shrink = 0,
@@ -162,7 +134,7 @@ local function post(s, thread, item, i)
 		items = "center", gap = "$space.2", flex_wrap = true,
 		timestamp(item.submittedAt or item.createdAt),
 		if commit then ui.row { items = "center", shrink = 0,
-			U.hint(if item.commit then "on" else "after"), revision(s, commit) } else nil,
+			U.hint(if item.afterCommit then "after" else "on"), revision(s, commit) } else nil,
 	}
 	local view = ui.column {
 		w_full = true, gap = "$space.2",
@@ -182,7 +154,6 @@ local function post(s, thread, item, i)
 			actions,
 		},
 		if body ~= "" then U.md(body) elseif not item.state then U.hint("No visible text.") else nil,
-		if item.comments and item.comments.totalCount > 0 then inlineComments(s, item) else nil,
 	}
 	if thread and i > 1 then
 		return ui.column { w_full = true, pl = if s.narrow then "$space.3" else "$space.5", border_sides = { 0, 0, 0, 2 }, border_color = "$border.subtle", view }
@@ -213,19 +184,19 @@ local function context(t)
 end
 
 local function loading(s, t)
-	local queue, pr = s.pendingThreads, s.pr
-	queue[t.id] = t
-	ui.on_cleanup(function() queue[t.id] = nil end)
+	local queue, pr, row = s.pendingThreads, s.pr, {}
+	queue[row] = t
+	ui.on_cleanup(function() queue[row] = nil end)
 	return U.wait(s, "conversations", "Reading conversation", function()
 		ui.sleep(20):await()
 		if s.pr ~= pr then return end
 		local targets = {}
-		for id, thread in queue do
+		for key, thread in queue do
 			if not thread.loaded or (s.section == "Activity" and thread.diffHunk == nil) then table.insert(targets, thread) end
-			queue[id] = nil
+			queue[key] = nil
 		end
 		if #targets > 0 then s.api.conversations(targets, nil, s.section == "Code") end
-	end)
+	end, s.refreshThreads)
 end
 
 function M.discussion(s, t, compact)
@@ -237,14 +208,14 @@ function M.discussion(s, t, compact)
 	end
 	local function reply()
 		s.replyTo[t.id], s.revealReply = U.author(t.first.author), t.id
-		s.refresh()
+		s.refreshThreads()
 	end
 	local canResolve = if t.isResolved then t.viewerCanUnresolve else t.viewerCanResolve
 	local rows = {}
 	if not compact then table.insert(rows, if t.diffHunk == nil then loading(s, t) else context(t)) end
 	for i, item in t.comments.nodes do table.insert(rows, post(s, t, item, i)) end
 	if t.more then
-		table.insert(rows, U.more(s, "replies-" .. t.id, "Show more replies", function() s.api.conversations({ t }, t.more) end))
+		table.insert(rows, U.more(s, "replies-" .. t.id, "Show more replies", function() s.api.conversations({ t }, t.more) end, s.refreshThreads))
 	end
 	local allowed = canReply(s, t)
 	if allowed and s.replyTo[t.id] then table.insert(rows, compose(s, t)) end
@@ -256,12 +227,12 @@ function M.discussion(s, t, compact)
 	return ui.column { w_full = true, gap = "$space.3", table.unpack(rows) }
 end
 
-local function thread(s, t)
+local function threadCard(s, t, timeline)
 	local folded = s.folded[t.id]
-	if folded == nil then folded = t.isResolved or t.isOutdated end
+	if folded == nil then folded = not timeline and (t.isResolved or t.isOutdated) end
 	local function toggle()
 		s.folded[t.id] = not folded
-		s.refresh()
+		s.refreshThreads()
 	end
 	local function jump()
 		local drawer = { thread = t.id, start_line = t.startLine, start_side = t.startDiffSide }
@@ -279,7 +250,7 @@ local function thread(s, t)
 					if t.isOutdated then U.badge("Outdated") else nil,
 					if folded then U.hint(U.author(t.first.author)) else nil,
 					U.hint(`{t.comments.totalCount} {if t.comments.totalCount == 1 then "comment" else "comments"}`),
-					if t.line and t.originalLine and (t.line ~= t.originalLine or t.startLine ~= t.originalStartLine) then
+					if t.line and t.originalLine and (t.line ~= t.originalLine or (t.startLine or t.line) ~= (t.originalStartLine or t.originalLine)) then
 						U.hint((if t.originalStartLine then "Originally on lines " else "Originally on line ") .. range(t.originalStartLine, t.originalLine))
 					else nil
 				)
@@ -291,6 +262,10 @@ local function thread(s, t)
 	}
 end
 
+local function thread(s, t, timeline)
+	return ui.presence(s.threadTick, function() return threadCard(s, t, timeline) end, { w_full = true })
+end
+
 local function entry(s, item)
 	return ui.column { w_full = true, items = "center",
 		ui.column { w_full = true, max_w = 980, px = if s.narrow then "$space.2" else "$space.5", pt = "$space.3", item } }
@@ -298,7 +273,10 @@ end
 
 local function event(s, item, first, last)
 	local lead, body
-	if item.__typename == "PullRequestCommit" then
+	if item.first then
+		lead = Git.glyph("chat-round-line", nil, 24)
+		body = thread(s, item, true)
+	elseif item.__typename == "PullRequestCommit" then
 		local commit = item.commit
 		local author = commit.author or {}
 		local name = if author.user then author.user.login else author.name or "Unknown author"
@@ -320,7 +298,7 @@ local function event(s, item, first, last)
 	else
 		local name = U.author(item.author)
 		lead = People.face({ id = name, name = name }, 24)
-		body = ui.column {
+		body = if item.state and item.body == "" then post(s, nil, item) else ui.column {
 			w_full = true, p = "$space.3", rounded = "$radius.lg", bg = "$surface.raised",
 			border = 1, border_color = "$border.subtle", post(s, nil, item),
 		}
@@ -341,14 +319,63 @@ local function event(s, item, first, last)
 	}
 end
 
+local function timelineRows(pr)
+	local reviews, groups, rows = {}, {}, {}
+	for i, item in pr.events do
+		if item.__typename == "PullRequestReview" then reviews[item.id] = i end
+	end
+	for _, t in pr.threads do
+		local review = t.first.pullRequestReview
+		if review and not review.submittedAt then continue end
+		local index = review and reviews[review.id]
+		if not index then
+			if review and pr.moreActivity then continue end
+			local at = if review then review.submittedAt else t.first.createdAt or ""
+			index = 0
+			for i = #pr.events, 1, -1 do
+				local item = pr.events[i]
+				local time = item.submittedAt or item.createdAt or (item.commit and item.commit.committedDate)
+				if time and time <= at then index = i break end
+			end
+			if index == 0 and pr.moreActivity then continue end
+		end
+		groups[index] = groups[index] or {}
+		table.insert(groups[index], t)
+	end
+	local oldest = pr.threads[1] and pr.threads[1].first.pullRequestReview
+	local unplaced = pr.moreThreads and not pr.moreActivity
+	for i = 0, #pr.events do
+		local item, group = pr.events[i], groups[i]
+		if item then
+			table.insert(rows, item)
+			if pr.moreThreads and item.comments and item.comments.totalCount > (if group then #group else 0)
+				and (not oldest or not oldest.submittedAt or item.submittedAt <= oldest.submittedAt) then
+				table.insert(rows, { moreThreads = true })
+				unplaced = false
+			end
+		end
+		if group then table.move(group, 1, #group, #rows + 1, rows) end
+	end
+	if unplaced then table.insert(rows, 1, { moreThreads = true }) end
+	return rows
+end
+
 local function timeline(s)
 	local pr = s.pr
 	if not pr.events then return U.wait(s, "activity", "Reading activity", function() s.api.activity(pr) end) end
-	local events = pr.events
+	local events = timelineRows(pr)
 	local earlier = if pr.moreActivity then 1 else 0
-	local count = earlier + #events + (if Github.canComment(pr) then 1 else 0)
+	local extra = earlier + (if Github.canComment(pr) then 1 else 0)
+	local count = extra + #events
 	if count == 0 then return U.empty("No activity yet") end
 	local list = ui.ref()
+	local positions, listTick = {}, ui.use_state(0)
+	for i, item in pr.events do positions[item] = i end
+	local function refreshRows()
+		if not list:peek() then s.refresh() return end
+		events = timelineRows(pr)
+		listTick:set(listTick:peek() + 1)
+	end
 	local target = s.activityTarget or (if s.activityAtEnd:peek() then "latest" else nil)
 	if target then
 		local row = count
@@ -368,19 +395,36 @@ local function timeline(s)
 		end)
 	end
 	local function loadEarlier()
+		local previous = pr.events
 		s.api.activity(pr)
-		if s.pr == pr and pr.events ~= events then
-			s.activityTarget = math.max(1, #pr.events - #events + (if pr.moreActivity then 1 else 0))
+		if s.pr == pr and pr.events ~= previous then
+			s.activityTarget = math.max(1, #timelineRows(pr) - #events + (if pr.moreActivity then 1 else 0))
 		end
 	end
 	return ui.list {
 		id = "timeline", ref = list, grow = 1, min_h = 0, basis = 0, w_full = true, offset = s.activityOffset,
-		measured = true, follow = target == "latest", at_end = s.activityAtEnd, count = count, height = 132, overscan = 1, ahead = 0,
-		row = function(i)
+		measured = true, follow = target == "latest", at_end = s.activityAtEnd, height = 160, overscan = 0, ahead = 0,
+		count = function() listTick:get() return extra + #events end,
+		key = function(i)
+			local version = listTick:get()
+			local item = events[i - earlier]
+			if not item then return if i == earlier then "earlier" else "composer" end
+			return item.id or positions[item] or `load-{i}-{version}`
+		end,
+		row = function(_, index)
+			local i = index:peek()
 			if i == earlier then return entry(s, U.more(s, "activity", "Load earlier activity", loadEarlier)) end
 			local n = i - earlier
 			local item = events[n]
 			if not item then return entry(s, ui.column { w_full = true, pb = "$space.3", compose(s) }) end
+			if item.moreThreads then
+				local visible = true
+				ui.on_cleanup(function() visible = false end)
+				return entry(s, U.wait(s, "anchors", "Reading conversations", function()
+					ui.sleep(20):await()
+					if visible then s.api.threads(pr, true) end
+				end, refreshRows))
+			end
 			return event(s, item, n == 1, n == #events)
 		end,
 	}
@@ -398,7 +442,16 @@ local function conversations(s)
 		local scope = s.filterThreads
 		if scope == "All" or (scope == "Open" and not t.isResolved) or (scope == "Resolved" and t.isResolved) or (scope == "Outdated" and t.isOutdated) then
 			table.insert(visible, t)
-			if s.revealThread == t.id then at = #visible s.folded[t.id] = false end
+		end
+	end
+	table.sort(visible, function(a, b)
+		if a.isResolved ~= b.isResolved then return not a.isResolved end
+		if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
+		return (a.first.createdAt or "") > (b.first.createdAt or "")
+	end)
+	if s.revealThread then
+		for i, t in visible do
+			if s.revealThread == t.id then at = i s.folded[t.id] = false break end
 		end
 	end
 	local list = ui.ref()
