@@ -29,6 +29,10 @@ local function tree(s, file)
 		s.treeOpen = false
 		s.jump(path)
 	end
+	local reveal = ui.use_state(if s.revealFile then file.filename else nil)
+	if s.revealFile then
+		ui.effect(function() s.revealFile = reveal:get() ~= nil end)
+	end
 	local seen = 0
 	for _ in s.viewed do seen += 1 end
 	return ui.column {
@@ -39,7 +43,7 @@ local function tree(s, file)
 		FileTree {
 			id = "changed-files", w_full = true, grow = 1, min_h = 0, basis = 0, model = model(pr.index),
 			active = ui.use_state(file.filename), filter = s.filterFiles, offset = s.fileOffset, folds = s.folders,
-			reveal = ui.use_state(if s.revealFile then file.filename else nil), on_open = open,
+			reveal = reveal, on_open = open,
 		},
 		if pr.index.cursor then U.pad(U.more(s, "paths", `Load more files · {#s.files} of {pr.changedFiles}`, function() s.api.paths(pr) end), true) else nil,
 	}
@@ -304,7 +308,6 @@ return function(s)
 	local file = item.detail
 	local showTree = if s.narrow then s.treeOpen == true else not s.treeHidden
 	local side = if showTree then tree(s, item) else nil
-	if showTree and s.revealFile then ui.after(0, function() s.revealFile = false end) end
 	if s.narrow and showTree then return side end
 	local split = s.split and not s.narrow and not s.raw
 	return ui.row { w_full = true, grow = 1, basis = 0, min_h = 0,

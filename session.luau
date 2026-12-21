@@ -19,7 +19,7 @@ function M.new(zeron, api, storage, props)
 	local remembered = {
 		"section", "file", "thread", "filterThreads", "checkScope", "split", "raw", "line", "side",
 		"drawer", "verdict", "agentPage", "destination", "target", "treeHidden", "folded", "expandedSteps",
-		"replyTo", "model", "effort", "catalog", "revealThread", "linkComment", "checkRun",
+		"replyTo", "model", "effort", "catalog", "revealFile", "revealThread", "linkComment", "checkRun",
 	}
 	local offsets = { "overviewOffset", "diffOffset", "fileOffset", "commentsOffset", "checksOffset", "stepOffset" }
 	ui.on_cleanup(function()
@@ -208,7 +208,7 @@ function M.new(zeron, api, storage, props)
 		end
 		local comment = string.match(suffix, "#discussion_r(%d+)") or string.match(suffix, "#r(%d+)$")
 		if comment then
-			s.section, s.linkComment = "Comments", comment
+			s.section, s.thread, s.linkComment = "Comments", nil, comment
 		elseif string.match(suffix, "#issuecomment%-") or string.match(suffix, "#pullrequestreview%-") then
 			s.section, s.thread = "Comments", "general"
 		end
@@ -223,7 +223,7 @@ function M.new(zeron, api, storage, props)
 		request += 1
 		local token = request
 		if not reload then
-			s.pr, s.files, s.thread, s.drawer, s.line, s.side = nil, {}, nil, nil, nil, nil
+			s.pr, s.files, s.thread, s.drawer, s.line, s.side = nil, {}, "general", nil, nil, nil
 			s.section, s.file, s.check, s.raw = "Overview", 1, 1, false
 			s.target, s.checkRun, s.linkComment, s.checkId, s.revealThread = nil, nil, nil, nil, nil
 			s.folded, s.expandedSteps, s.treeHidden, s.revealFile, s.treeOpen = {}, {}, false, true, false
@@ -262,7 +262,7 @@ function M.new(zeron, api, storage, props)
 				readViewed(pr, storage.viewed(ref.url):peek())
 				if changed then
 					s.section, s.line, s.drawer, s.preview, s.file = "Overview", nil, nil, false, 1
-					s.folded, s.expandedSteps = {}, {}
+					s.folded, s.expandedSteps, s.revealFile = {}, {}, true
 					s.folders:set({})
 					s.verdict, s.agentPage, s.destination = "COMMENT", nil, "local"
 					s.diffOffset:set(0)
@@ -273,7 +273,6 @@ function M.new(zeron, api, storage, props)
 				for _, key in remembered do s[key] = page[key] end
 				s.folders:set(page.folders or {})
 				s.filterFiles:set(page.filterFiles or "")
-				s.revealFile = false
 				s.target = s.target or (page.path and not s.fileFor(page.path) and page.path or nil)
 				for _, key in offsets do s[key]:set(page[key]) end
 			end

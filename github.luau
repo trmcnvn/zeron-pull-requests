@@ -17,8 +17,11 @@ local summary = [[
 number title url state changedFiles updatedAt viewerDidAuthor
 ]]
 
+local checkSummary = [[
+commits(last:1) { nodes { commit { statusCheckRollup { state contexts { totalCount } } } } }
+]]
+
 local description = [[
-commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
 body author { login } isDraft mergeable mergeStateStatus reviewDecision headRefName baseRefName
 ]]
 
@@ -56,7 +59,7 @@ reviews(last:10, before:$reviews) @include(if:$withReviews) { pageInfo { hasPrev
 
 local checks = [[
 commits(last:1) { nodes { commit { statusCheckRollup {
-  contexts(first:50, after:$after) {
+  state contexts(first:50, after:$after) {
     totalCount pageInfo { hasNextPage endCursor }
     nodes {
       ... on CheckRun {
@@ -355,6 +358,7 @@ function M.new(zeron: any): any
 		local rollup = M.rollup(data)
 		local result = rollup and rollup.contexts
 		if pr.moreChecks ~= cursor or (not cursor and pr.checksReady) then return end
+		pr.checkCount = if result then result.totalCount else 0
 		pr.checksReady, pr.moreChecks = true, pageInfo(result)
 		for _, check in (result and result.nodes or {}) do table.insert(pr.checks, check) end
 		local rank = { failed = 1, running = 2, passed = 3, skipped = 4 }
@@ -375,8 +379,8 @@ function M.new(zeron: any): any
 		local threads = section == "Code" or section == "Comments"
 		local fields = summary .. (if threads then anchors else "reviewThreads { totalCount } ")
 			.. (if section == "Discussion" then discussion else "comments { totalCount } ")
+		fields ..= if section == "Checks" then checks else checkSummary
 		if section == "Overview" then fields ..= description
-		elseif section == "Checks" then fields ..= checks
 		elseif section == "Code" and needPaths then fields ..= paths end
 		local pr = read(ref, "Pull", fields)
 		pr.ref, pr.jobs, pr.checks, pr.threads = ref, {}, {}, {}
@@ -386,7 +390,9 @@ function M.new(zeron: any): any
 		if threads then addThreads(pr, nil, pr.reviewThreads) end
 		if pr.files then addPaths(pr.index, nil, pr.files) end
 		if pr.changedFiles == 0 then pr.index.complete = true end
-		if section == "Checks" then addChecks(pr, nil, pr) pr.commits = nil end
+		local rollup = M.rollup(pr)
+		pr.checkCount = if rollup then rollup.contexts.totalCount else 0
+		if section == "Checks" then addChecks(pr, nil, pr) end
 		if section == "Discussion" then addDiscussion(pr, pr) end
 		pr.reviewThreads, pr.comments, pr.reviews, pr.files = nil, nil, nil, nil
 		return pr

@@ -241,9 +241,9 @@ function M.view(s)
 	local pr = s.pr
 	if pr.threadCount == 0 then s.thread = "general" end
 	local options = {
+		{ label = "Discussion", value = "general", count = if pr.commentCount > 0 then pr.commentCount else nil },
 		{ label = "All threads", value = "All" }, { label = "Open", value = "Open" },
 		{ label = "Resolved", value = "Resolved" }, { label = "Outdated", value = "Outdated" },
-		{ label = "Discussion", value = "general", count = if pr.commentCount > 0 then pr.commentCount else nil },
 	}
 	local selected = ui.use_state(if s.thread == "general" then "general" else s.filterThreads)
 	local function choose(key)

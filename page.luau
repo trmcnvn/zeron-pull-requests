@@ -31,8 +31,10 @@ local function header(s)
 		{ value = "Overview", label = "Overview" },
 		{ value = "Code", label = "Code", count = if not s.tiny then pr.changedFiles else nil },
 		{ value = "Comments", label = "Comments", count = if not s.tiny then pr.threadCount else nil },
-		{ value = "Checks", label = "Checks", count = if count > 0 then count else nil },
 	}
+	if pr.checkCount > 0 then
+		table.insert(options, { value = "Checks", label = "Checks", count = if count > 0 then count else nil })
+	end
 	local extra = s.section == "Agent"
 	if extra then table.insert(options, { value = "Agent", label = "Zeron" }) end
 	local function go(value)
@@ -72,8 +74,11 @@ local Body = ui.component(function(props)
 			else U.empty("Could not open this PR", s.message, U.button("Retry", function() s.open(s.ref) end)),
 		}
 	end
+	local pr = s.pr
+	if s.section == "Checks" and pr.checkCount == 0 then
+		s.section, s.checkId, s.checkRun = "Overview", nil, nil
+	end
 	local function contents()
-		local pr = s.pr
 		if s.section == "Overview" and pr.body == nil then
 			return U.wait(s, "description", "Reading description", function() s.api.description(pr) end)
 		end
