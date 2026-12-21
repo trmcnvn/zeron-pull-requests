@@ -25,6 +25,12 @@ local description = [[
 body author { login } isDraft mergeable mergeStateStatus reviewDecision headRefName baseRefName
 ]]
 
+local mergeInfo = [[
+state isDraft headRefName baseRefName mergeable mergeStateStatus reviewDecision
+isInMergeQueue isMergeQueueEnabled canBeRebased
+repository { viewerPermission viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }
+]]
+
 local paths = [[
 files(first:100, after:$after) { pageInfo { hasNextPage endCursor } nodes { path changeType } }
 ]]
@@ -157,7 +163,7 @@ local function memoize(seconds, limit, fetch)
 		entries[key] = data
 		return data
 	end
-	return get, peek
+	return get, peek, function() table.clear(entries) end
 end
 
 function M.new(zeron: any): any
@@ -198,7 +204,7 @@ function M.new(zeron: any): any
 		return decode(run({ "api", "--hostname", "github.com", "--method", "POST", path, "--input", "-" }, body))
 	end
 
-	local inboxPage = memoize(300, 12, function(filter, after)
+	local inboxPage, _, clearInbox = memoize(300, 12, function(filter, after)
 		local result = graphql(inbox, { query = "is:pr is:open sort:updated-desc " .. filter, after = after }).search
 		return { items = result.nodes, total = result.issueCount, cursor = pageInfo(result) }
 	end)
@@ -438,6 +444,51 @@ function M.new(zeron: any): any
 
 	function api.comment(ref: any, text: string)
 		post(`repos/{ref.repo}/issues/{ref.number}/comments`, { body = text })
+	end
+
+	function api.mergeOptions(pr)
+		local current = read(pr.ref, "MergeOptions", mergeInfo, pr)
+		local repo = current.repository
+		if current.state ~= "OPEN" then error("This pull request is no longer open.", 0) end
+		if current.isDraft then error("Mark this pull request ready for review before merging.", 0) end
+		if repo.viewerPermission == "READ" or repo.viewerPermission == "TRIAGE" then
+			error("You need write access to merge this pull request.", 0)
+		end
+		if current.isInMergeQueue then error("This pull request is already in the merge queue.", 0) end
+		if current.isMergeQueueEnabled then error("Use the merge queue on GitHub for this branch.", 0) end
+		local status = current.mergeStateStatus
+		if current.mergeable == "CONFLICTING" or status == "DIRTY" then error("Resolve the merge conflicts first.", 0) end
+		if status == "BEHIND" then error("Update the branch before merging.", 0) end
+		if status == "BLOCKED" then
+			if current.reviewDecision == "REVIEW_REQUIRED" then error("This pull request needs approval.", 0) end
+			if current.reviewDecision == "CHANGES_REQUESTED" then error("A reviewer requested changes.", 0) end
+			error("GitHub has blocked this merge. Check the branch requirements.", 0)
+		end
+		if current.mergeable ~= "MERGEABLE" or status == "UNKNOWN" then
+			error("GitHub is still checking this merge. Try again shortly.", 0)
+		end
+		current.methods = {
+			merge = repo.mergeCommitAllowed, squash = repo.squashMergeAllowed,
+			rebase = repo.rebaseMergeAllowed and current.canBeRebased,
+		}
+		if not (current.methods.merge or current.methods.squash or current.methods.rebase) then
+			error("No merge method is available for this pull request.", 0)
+		end
+		return current
+	end
+
+	function api.merge(pr, options, method)
+		local current = api.mergeOptions(pr)
+		if options.baseRefName ~= current.baseRefName or options.headRefName ~= current.headRefName then
+			error("The target or source branch changed. Refresh the pull request before merging.", 0)
+		end
+		if not current.methods[method] then error("That merge method is no longer available.", 0) end
+		local path = `repos/{pr.ref.repo}/pulls/{pr.number}/merge`
+		local result = decode(run({ "api", "--hostname", "github.com", "--method", "PUT", path, "--input", "-" },
+			{ sha = pr.headRefOid, merge_method = method }))
+		if result.merged ~= true then error(result.message or "GitHub did not merge this pull request.", 0) end
+		pr.state = "MERGED"
+		clearInbox()
 	end
 
 	local function verified(pr)

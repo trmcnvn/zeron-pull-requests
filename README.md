@@ -5,11 +5,15 @@ Sign in to the GitHub CLI on this device. Open **PR Review** from the Zeron side
 ## Read a pull request
 
 - **Overview** shows the description and one merge status badge.
-- **Code** uses Zeron’s file tree for changed files. On a narrow panel, select **Show file tree**. Choose **Split** on a wide panel to compare both sides. Use the document icon to select patch text.
-- **Comments** groups replies under the original comment. Expand a thread for code context. **Show in code** jumps to the current location. **Discussion** shows general comments and reviews. Reply, resolve and reopen actions update GitHub immediately.
-- **Checks** groups jobs by workflow. Select a job, then expand a completed GitHub Actions step to read its log. Open annotations separately. For other providers, follow the check link.
+- **Code** expands the selected file’s parent folders in Zeron’s file tree. On a narrow panel, select **Show file tree**. Choose **Split** on a wide panel to compare both sides. Use the document icon to select patch text.
+- **Comments** opens on **Discussion** for general comments and reviews. Select **All threads** to see replies under the original comments. **Show in code** jumps to the current location. Reply, resolve and reopen actions update GitHub immediately.
+- **Checks** appears when GitHub reports checks, including queued and running jobs. It groups jobs by workflow. Select a job, then expand a completed GitHub Actions step to read its log. Open annotations separately. For other providers, follow the check link.
 
 The sidebar restores your last view when you return from a chat. In memory, the inbox stays fresh for five minutes and a PR for two minutes. Refresh checks GitHub immediately. The file index uses both commit IDs and stays cached for ten minutes. Code loads names in pages of 100 and fetches one patch at a time. It keeps up to 16 recent patches per index. Threads fetch messages when expanded on screen.
+
+## Merge a pull request
+
+Choose **Merge** beside **Review** on any open PR. Check the source commit and target branch. The method picker uses your GitHub preference when available. **Confirm merge** merges on GitHub with your GitHub CLI account. A changed head or base stops the merge. For branches that use a merge queue, follow the link to GitHub.
 
 ## Leave comments
 

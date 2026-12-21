@@ -6,6 +6,7 @@ local Button = require("@ds/button")
 local Status = require("@ds/status")
 local U = require("./ui")
 local Inbox = require("./inbox")
+local Merge = require("./merge")
 local Details = {
 	Overview = require("./overview"),
 	Code = require("./code"),
@@ -24,8 +25,13 @@ local function header(s)
 	local review = Button {
 		id = "start-zeron", tone = "accent", size = "sm", label = "Review", tooltip = "Review with Zeron",
 		on_click = function() s.go("Agent") end,
-		U.icon("magic-stick", "$accent.text"), "Review",
+		if not s.tiny then U.icon("magic-stick", "$accent.text") else nil, "Review",
 	}
+	local merge = if pr.state == "OPEN" then Button {
+		id = "merge-pr", tone = "secondary", size = "sm", label = "Merge", tooltip = "Merge pull request",
+		disabled = function() return s.busy:get() or s.loading end, on_click = s.showMerge,
+		if not s.tiny then U.icon("git-merge", "$success") else nil, "Merge",
+	} else nil
 	local nav = ui.use_state(if s.section == "Review" then "Comments" else s.section)
 	local options = {
 		{ value = "Overview", label = "Overview" },
@@ -47,7 +53,7 @@ local function header(s)
 			w_full = true, items = "center", gap = "$space.2",
 			if not s.tab or not (s.tab.data and s.tab.data.url) then U.action("arrow-left", "All pull requests", home, "back-inbox", s.busy) else nil,
 			U.ell(if s.narrow or s.section == "Overview" then `{pr.ref.repo} #{pr.number}` else `{pr.ref.repo}  /  #{pr.number}   {pr.title}`, true),
-			review,
+			review, merge,
 		},
 		ui.row {
 			w_full = true, gap = "$space.2", items = "center",
@@ -98,6 +104,7 @@ end)
 return function(zeron, api, storage)
 	return ui.component(function(props)
 		local s = Session.new(zeron, api, storage, props)
+		local merge = Merge(s)
 		ui.after(0, s.start)
 		local function bucket(width)
 			return if width < 380 then 1 elseif width < 460 then 2 elseif width < 720 then 3 elseif width < 936 then 4 elseif width < 1180 then 5 else 6
@@ -132,6 +139,7 @@ return function(zeron, api, storage)
 				s.micro, s.tiny, s.narrow, s.wide, s.large = width < 380, width < 460, width < 720, width >= 936, width >= 1180
 				return Body { session = s }
 			end, { w_full = true, h_full = true, min_h = 0 }),
+			merge,
 		}
 	end)
 end

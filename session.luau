@@ -266,7 +266,7 @@ function M.new(zeron, api, storage, props)
 					s.folders:set({})
 					s.verdict, s.agentPage, s.destination = "COMMENT", nil, "local"
 					s.diffOffset:set(0)
-					s.message = "The diff changed. Review the latest changes before posting."
+					if pr.state == "OPEN" then s.message = "The diff changed. Review the latest changes before posting." end
 				end
 			end
 			if not previous and page and page.head and not changed then
@@ -298,7 +298,7 @@ function M.new(zeron, api, storage, props)
 		end)
 	end
 
-	function s.write(action, onSuccess)
+	function s.write(action, onSuccess, onFailure)
 		if s.busy:peek() or not s.pr or s.loading then return end
 		local pr = s.pr
 		if pr.posting then
@@ -317,6 +317,8 @@ function M.new(zeron, api, storage, props)
 				pr.expires = 0
 				onSuccess(value)
 				if active then s.open(pr.ref, true) end
+			elseif active and onFailure then
+				onFailure(Github.reason(value))
 			elseif active then
 				s.message = Github.reason(value)
 				s.refresh()
