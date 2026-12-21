@@ -20,15 +20,15 @@
   ],
   "signature": {
     "files": {
-      "README.md": "7385e2aa316a0aba561bf967c0bae0283e5180d9d04b51d1a5647de599bc2eeb",
+      "README.md": "7c8f63f606c5a9167ed9eefe2beebf8e902ec94c5fe19ea0053cc7c35febc0d0",
       "agent.luau": "6125af3a0f31209d2b7f0a8a76a5f2c1dea9d3ab7efe887f308f171cfb204e42",
       "checks.luau": "e9163dfb06e1d7761ad0858e57043177a4d7d8db760e1814e9d758b47dab0edd",
       "code.luau": "df6834978cb0fd5f735d152602fe9d78ae219df9e22ed1f41bde2662fdc1ace9",
       "github.luau": "34fb1eb38452cd2b7b3a977597fde7adde176d36766cecfa9dca6b277da152e5",
       "inbox.luau": "88a147de66a7c2e68deabcc39ba8359af975bae40e51ab9aad6578e9b61f092e",
-      "init.luau": "0262c2a1c402f3ce8fed73ce3a13ff031f52a13c8bcfc67f2986563fbae8c196",
+      "init.luau": "d6a2dafa6618daad6426bae02bdf79fba3daf0cd21f2e3a54f54678aea2c23db",
       "overview.luau": "999e31d4a7c8d193c5d5bcf52480f054c1d185103d7c5aae1b91567ff3d9635d",
-      "page.luau": "6d93b20dcc2ad1c185442ccecd7f196dfe90bf023ed7ba1e6e1ecc042442b264",
+      "page.luau": "63f6eb298b4c9889a59517c9ad968eb0fa15ad40fc54056b3bada05ba3a618ae",
       "review.luau": "69f4c46dd8426d10b1cd255dfb51c7850226ed9ef5588260259b4195f973f041",
       "session.luau": "3839a50883ffebf210f8a18eb2a89c3488ad39a67b1593b7252adad8d29c9e49",
       "threads.luau": "56cbc07a426d3df255c9fd80ab753014c464751ef3fc78524b15565c52b9762a",
@@ -36,7 +36,7 @@
       "zeron.luau": "66b8049da842b0dcd38bedd461c74ae3aa0863249032a1246a4086fea44d6185"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "zk0Aq3x9BVqnOYZpCQPVq6C1DpMDf7c-7p8noI4QkwUtegXYxU7QDHR3wYZA6BWFwCRGUvYGd8ba1sxfufh_Aw"
+    "sig": "_fn6ZBPo9UpN3xP4bfA2Mh25HWWQ09OfmizZAvpMKsb9cdjITUek1t4zg9c59gKJ_Sm6qJp8we50pipVa9hBBA"
   },
   "tools": [
     {
@@ -88,6 +88,23 @@
         "type": "object"
       },
       "name": "draft_review"
+    },
+    {
+      "description": "Open a GitHub PR link in this chat’s native PR Review panel when the user wants to inspect it. Read-only. The chat must be visible in Zeron.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "A GitHub pull request URL, optionally with a file, checks or comment link, or owner/repo#number.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "name": "open_pull_request"
     }
   ],
   "version": "0.1.0"

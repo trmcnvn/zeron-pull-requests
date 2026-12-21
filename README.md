@@ -2,6 +2,8 @@
 
 Open **PR Review** from the Zeron sidebar or the details panel of a chat. The panel uses the chat's pull request when it can. Paste a GitHub PR link, `owner/repo#number`, or `owner/repo` in the inbox. GitHub CLI must be signed in on this device.
 
+A Zeron agent can open a PR in the current chat panel with `pr_review__open_pull_request`. It accepts the same PR links, including links to files, checks and review threads.
+
 - **Code** shows a unified or split diff. Hover over a line and click **+** to save a local draft. Select a thread to read it beside the diff or inline in a narrow panel.
 - **Comments** shows open, resolved and outdated threads. **Discussion** shows general comments and reviews. Reply, resolve and reopen actions change GitHub immediately.
 - **Checks** shows failures first. Select a check to see its annotations, workflow steps and durations. Select **Show log** to request the last 100 lines from GitHub Actions.

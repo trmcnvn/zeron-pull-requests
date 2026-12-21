@@ -29,7 +29,7 @@ local function header(s)
 			size = "sm", label = "Review with Zeron", tooltip = "Review with Zeron",
 			on_click = function() s.go("Agent") end,
 			U.icon("magic-stick", "$accent"),
-			if not s.tiny then Text { if s.narrow then "Zeron" else "Review with Zeron", style = "caption", tone = "accent" } else nil,
+			if not s.tiny then Text { "Review with Zeron", style = "caption", tone = "accent" } else nil,
 		},
 		U.button(if n > 0 then `Review · {n}` else "Review", function() s.go("Review") end, "accent", "my-review"),
 	}
@@ -100,7 +100,7 @@ return function(zeron, api, storage)
 			return `{bucket}/{s.tick:get()}/{report}`
 		end
 		return ui.column {
-			id = "pr-review", w_full = true, h_full = true, min_w = 0, min_h = 0, selectable = true,
+			id = "pr-review", w_full = true, h_full = true, min_w = 0, min_h = 0, selectable = false,
 			on_resize = function(size)
 				local w = math.floor(size.w)
 				if w > 0 and w ~= s.width:peek() then s.width:set(w) end

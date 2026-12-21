@@ -31,13 +31,37 @@ zeron.tab("pr-review", function(tab)
 	return Page { tab = tab }
 end)
 
-zeron.place {
-	at = "slot:zeron.panel.details",
-	after = function()
-		local details = zeron.context("panel_details")
+local function openTab(panel, ref)
+	local session = panel.session
+	local url = ref and ref.url
+	local target = if ref then url .. ref.suffix else nil
+	local report = url and storage.agent(url):peek()
+	panel.open_tab {
+		kind = "pr-review", icon = "pull-request",
+		title = if ref then `{ref.repo} #{ref.number}` else "PR Review",
+		data = { url = target, key = target or "inbox", review = report and report.chat == session },
+	}
+end
+
+zeron.tool {
+	name = "open_pull_request",
+	run = function(args, call)
+		local ref = Github.parse(args.url or "")
+		if not ref then error("Enter a GitHub PR URL or owner/repo#number.", 0) end
+		if not call.chat then error("Run this tool from a Zeron chat.", 0) end
 		local panel = zeron.context("panel")
-		if not details or not details.session or not panel then return ui.div {} end
-		local session = details.session
+		if not panel or panel.session ~= call.chat then error("Open this chat in Zeron to show its PR panel.", 0) end
+		openTab(panel, ref)
+		return { opened = ref.url .. ref.suffix }
+	end,
+}
+
+zeron.place {
+	at = "#panel-home-info",
+	after = function()
+		local panel = zeron.context("panel")
+		if not panel or not panel.session then return ui.div {} end
+		local session = panel.session
 		local chat = storage.chat(session)
 		local watched = zeron.github.watch_pr(session)
 		local function target()
@@ -50,12 +74,7 @@ zeron.place {
 			return if ref then `PR Review · {ref.repo} #{ref.number}` else "PR Review"
 		end
 		local function open()
-			local ref = target()
-			local report = ref and storage.agent(ref.url):peek()
-			panel.open_tab {
-				kind = "pr-review", title = title(), icon = "pull-request",
-				data = { url = ref and ref.url, session = session, review = report and report.chat == session },
-			}
+			openTab(panel, target())
 		end
 		return ui.column { w_full = true, pt = "$space.1",
 			PanelHome.Row { id = "panel-pr-review", icon = "pull-request", label = title, name = title, on_click = open } }
