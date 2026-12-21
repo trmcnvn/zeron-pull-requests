@@ -59,7 +59,7 @@ end
 local function annotation(s, note, i)
 	local path, line = note.path or "", note.start_line
 	local index = s.fileFor(path)
-	local canJump = index and s.anchor(s.files[index], line, "RIGHT")
+	local canJump = line and path ~= ".github" and (not s.filesLoaded or (index and s.anchor(s.files[index], line, "RIGHT")))
 	local label = if line then `{path}:{line}` else path
 	local title = note.title
 	local level = note.annotation_level

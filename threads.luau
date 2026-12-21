@@ -69,7 +69,7 @@ function M.discussion(s, t, compact)
 		),
 	}
 	if not compact then
-		table.insert(rows, U.row(U.mono(M.location(t)), U.space(), if s.fileFor(t.path) then U.button(if t.isOutdated then "Current file" else "Show in code", jump, "secondary", "thread-code") else nil))
+		table.insert(rows, U.row(U.mono(M.location(t)), U.space(), if not s.filesLoaded or s.fileFor(t.path) then U.button(if t.isOutdated then "Current file" else "Show in code", jump, "secondary", "thread-code") else nil))
 		local snippet = context(t)
 		if snippet then table.insert(rows, snippet) end
 	end

@@ -51,7 +51,7 @@ local function header(s)
 		ui.row {
 			w_full = true, items = "center", gap = "$space.2",
 			if not s.tab or not (s.tab.data and s.tab.data.url) then U.action("arrow-left", "All pull requests", home, "back-inbox", s.busy) else nil,
-			U.ell(if s.narrow then `{pr.ref.repo} #{pr.number}` else `{pr.ref.repo}  /  #{pr.number}   {pr.title}`, true),
+			U.ell(if s.narrow or s.section == "Overview" then `{pr.ref.repo} #{pr.number}` else `{pr.ref.repo}  /  #{pr.number}   {pr.title}`, true),
 			actions,
 		},
 		ui.row {
@@ -77,11 +77,22 @@ local Body = ui.component(function(props)
 			else U.empty("Could not open this PR", s.message, U.button("Retry", function() s.open(s.ref) end)),
 		}
 	end
+	local function contents()
+		if s.loading then return U.loading("Refreshing pull request") end
+		local report = s.section == "Agent" and s.storage.agent(s.ref.url):peek()
+		local needFiles = s.section == "Code" or (s.section == "Review" and #s.drafts > 0) or (report and report.entries and #report.entries > 0)
+		if needFiles and not s.filesLoaded then
+			if s.fileError then return U.empty("Could not load files", s.fileError, U.button("Retry", function() s.fileError = nil s.refresh() end)) end
+			ui.after(0, s.loadFiles)
+			return U.loading("Reading changed files")
+		end
+		return Details[s.section](s)
+	end
 	return ui.column {
 		id = "review-view", w_full = true, h_full = true, min_h = 0,
 		header(s), U.line(),
 		if s.message then U.pad(U.hint(s.message, "danger"), true) else nil,
-		if s.loading then U.loading("Refreshing pull request") else Details[s.section](s),
+		contents(),
 	}
 end)
 
@@ -89,22 +100,34 @@ return function(zeron, api, storage)
 	return ui.component(function(props)
 		local s = Session.new(zeron, api, storage, props)
 		ui.after(0, s.start)
+		local function bucket(width)
+			return if width < 380 then 1 elseif width < 460 then 2 elseif width < 720 then 3 elseif width < 936 then 4 elseif width < 1180 then 5 else 6
+		end
 		local function key()
-			local width = s.width:get()
-			local bucket = if width < 380 then 1 elseif width < 460 then 2 elseif width < 720 then 3 elseif width < 936 then 4 elseif width < 1180 then 5 else 6
+			local size = bucket(s.width:get())
 			local report = ""
 			if s.ref then
 				local r = storage.agent(s.ref.url):get()
 				report = if r then (r.chat or "") .. (r.status or "") .. tostring(r.version or 0) else ""
 			end
-			return `{bucket}/{s.tick:get()}/{report}`
+			return `{size}/{s.tick:get()}/{report}`
 		end
+		local widthNow = 0
+		local function resize(size)
+			local w = math.floor(size.w)
+			if w <= 0 or w == widthNow then return end
+			widthNow = w
+			if s.width:peek() == 0 then s.width:set(w)
+			elseif bucket(w) ~= bucket(s.width:peek()) then
+				ui.after(100, function()
+					if w == widthNow then s.width:set(w) end
+				end)
+			end
+		end
+		local inset = if props.tab then 0 else 38 - (ui.theme.get("zeron.inset.gap") or 4)
 		return ui.column {
-			id = "pr-review", w_full = true, h_full = true, min_w = 0, min_h = 0, selectable = false,
-			on_resize = function(size)
-				local w = math.floor(size.w)
-				if w > 0 and w ~= s.width:peek() then s.width:set(w) end
-			end,
+			id = "pr-review", absolute = true, top = -inset, bottom = 0, left = 0, right = 0,
+			min_w = 0, min_h = 0, selectable = false, on_resize = resize,
 			ui.presence(key, function()
 				local width = s.width:peek()
 				s.micro, s.tiny, s.narrow, s.wide, s.large = width < 380, width < 460, width < 720, width >= 936, width >= 1180

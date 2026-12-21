@@ -24,8 +24,8 @@ query Pull($owner: String!, $name: String!, $number: Int!, $threads: String, $ch
       reviews(last: 60) { totalCount nodes { id author { login } body submittedAt state url } }
       reviewThreads(first: 50, after: $threads) {
         pageInfo { hasNextPage endCursor }
-        nodes { id path line originalLine diffSide isResolved isOutdated viewerCanResolve viewerCanUnresolve
-          comments(first: 50) { totalCount nodes { id author { login } body createdAt url diffHunk } }
+        nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isResolved isOutdated viewerCanResolve viewerCanUnresolve
+          comments(first: 50) { totalCount nodes { id author { login } body createdAt url diffHunk replyTo { id author { login } } } }
         }
       }
       commits(last: 1) { nodes { commit { statusCheckRollup { state
@@ -107,15 +107,42 @@ local function decode(text: string): any
 	return value
 end
 
+local function memoize(seconds, limit, fetch)
+	local entries = {}
+	return function(key, force, ...)
+		local item = entries[key]
+		if item and not force and item.expires > os.time() then return item.data end
+		entries[key] = nil
+		local data = fetch(...)
+		local oldest, count = nil, 0
+		for id, other in entries do
+			count += 1
+			if not oldest or other.expires < entries[oldest].expires then oldest = id end
+		end
+		if count >= limit then entries[oldest] = nil end
+		entries[key] = { data = data, expires = os.time() + seconds }
+		return data
+	end
+end
+
 function M.new(zeron: any): any
 	local api = {}
+	local pending = {}
 
 	local function run(args: {string}, data: any?): string
-		local response = zeron.run("gh", args, {
-			stdin = if data then ui.json.encode(data) else nil,
-			timeout = 50,
-			env = { GH_PROMPT_DISABLED = "1", NO_COLOR = "1" },
-		}):await()
+		local input = if data then ui.json.encode(data) else nil
+		local read = not data or (data.query and string.match(data.query, "^%s*query "))
+		local key = if read then table.concat(args, "\0") .. (input or "") else nil
+		local promise = key and pending[key]
+		if not promise then
+			promise = zeron.run("gh", args, {
+				stdin = input, timeout = 50, env = { GH_PROMPT_DISABLED = "1", NO_COLOR = "1" },
+			})
+			if key then pending[key] = promise end
+		end
+		local ok, response = pcall(function() return promise:await() end)
+		if key and pending[key] == promise then pending[key] = nil end
+		if not ok then error(response, 0) end
 		if response.status ~= 0 then
 			error(M.reason(if response.stderr and response.stderr ~= "" then response.stderr else response.stdout), 0)
 		end
@@ -136,12 +163,16 @@ function M.new(zeron: any): any
 		return decode(run({ "api", "--hostname", "github.com", "--method", "POST", path, "--input", "-" }, body))
 	end
 
-	function api.inbox(filter: string, after: string?): any
+	local inboxPage = memoize(300, 12, function(filter, after)
 		local result = graphql(inbox, { query = "is:pr is:open sort:updated-desc " .. filter, after = after }).search
-		return { items = result.nodes, total = result.issueCount, cursor = pageInfo(result) }
+		return { items = result.nodes, total = result.issueCount, cursor = pageInfo(result), expires = os.time() + 300 }
+	end)
+
+	function api.inbox(filter, after, force)
+		return inboxPage(filter .. "/" .. (after or ""), force, filter, after)
 	end
 
-	function api.pull(ref: any): any
+	local pull = memoize(120, 6, function(ref)
 		local owner, name = string.match(ref.repo, "^([^/]+)/(.+)$")
 		local vars = { owner = owner, name = name, number = ref.number }
 		local function fetch(): any
@@ -183,17 +214,25 @@ function M.new(zeron: any): any
 			if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
 			return ((a.comments.nodes[1] or {}).createdAt or "") > ((b.comments.nodes[1] or {}).createdAt or "")
 		end)
-		pr.ref = ref
+		pr.ref, pr.jobs = ref, {}
 		return pr
+	end)
+
+	function api.pull(ref, force)
+		return pull(ref.url, force, ref)
 	end
 
-	function api.files(ref: any): any
+	local filesFor = memoize(600, 3, function(ref)
 		local files = {}
 		local pages = decode(run({ "api", "--hostname", "github.com", `repos/{ref.repo}/pulls/{ref.number}/files?per_page=100`, "--paginate", "--slurp" }))
 		for _, page in pages do
 			for _, file in page do table.insert(files, file) end
 		end
 		return files
+	end)
+
+	function api.files(pr)
+		return filesFor(pr.ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid, false, pr.ref)
 	end
 
 	function api.annotations(ref: any, id: number): any

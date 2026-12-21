@@ -7,7 +7,7 @@ local Markdown = require("@ds/markdown")
 local People = require("@ds/people")
 local Text = require("@ds/text")
 local TextArea = require("@ds/text_area")
-local Progress = require("@ds/progress")
+local Status = require("@ds/status")
 local Git = require("@ds/git")
 local Github = require("./github")
 
@@ -143,8 +143,8 @@ end
 
 function U.loading(label)
 	return ui.row {
-		w_full = true, p = "$space.6", gap = "$space.2", items = "center", justify = "center",
-		Progress.ProgressRing { size = 16, tone = "neutral", label = label }, U.hint(label),
+		role = "status", label = label, w_full = true, p = "$space.6", gap = "$space.2", items = "center", justify = "center",
+		Status.Spinner { size = 17, ink = "$accent" }, U.hint(label),
 	}
 end
 

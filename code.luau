@@ -232,7 +232,6 @@ local function diff(s, file, split, drawer)
 end
 
 return function(s)
-	if s.fileError then return U.empty("Could not load files", s.fileError, U.button("Retry", function() s.open(s.ref, true) end)) end
 	local file = s.files[s.file]
 	if not file then return U.empty("No changes", "This pull request has no changed files.") end
 	local total = math.max(1, math.ceil(#s.lines(file) / s.partSize))

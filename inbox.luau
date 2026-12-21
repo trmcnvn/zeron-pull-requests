@@ -64,7 +64,7 @@ return function(s)
 	elseif s.cursor then
 		table.insert(list, U.pad(U.button("Load more", function() s.loadInbox(true) end, "secondary", "load-more"), true))
 	end
-	local function refresh() s.loadInbox(false) end
+	local function refresh() s.loadInbox(false, true) end
 	local recent = Github.parse(s.storage.recent:get() or "")
 	local function resume() s.open(recent, false, true) end
 	return ui.column {
@@ -89,6 +89,6 @@ return function(s)
 				w_full = true, max_w = 1020, px = if s.narrow then "$space.2" else "$space.6",
 				ui.column { w_full = true, border = 1, border_color = "$border.subtle", rounded = "$radius.lg", overflow = "hidden", table.unpack(list) },
 			},
-		}, "requests"),
+		}, "requests", s.inboxOffset),
 	}
 end
