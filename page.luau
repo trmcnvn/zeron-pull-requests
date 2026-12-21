@@ -10,7 +10,7 @@ local Merge = require("./merge")
 local Details = {
 	Overview = require("./overview"),
 	Code = require("./code"),
-	Comments = require("./threads").view,
+	Activity = require("./threads").view,
 	Checks = require("./checks"),
 	Review = require("./review").view,
 	Agent = require("./agent").view,
@@ -32,11 +32,11 @@ local function header(s)
 		disabled = function() return s.busy:get() or s.loading end, on_click = s.showMerge,
 		if not s.tiny then U.icon("git-merge", "$success") else nil, "Merge",
 	} else nil
-	local nav = ui.use_state(if s.section == "Review" then "Comments" else s.section)
+	local nav = ui.use_state(if s.section == "Review" then "Activity" else s.section)
 	local options = {
 		{ value = "Overview", label = "Overview" },
 		{ value = "Code", label = "Code", count = if not s.tiny then pr.changedFiles else nil },
-		{ value = "Comments", label = "Comments", count = if not s.tiny then pr.totalCommentsCount else nil },
+		{ value = "Activity", label = "Activity", count = if not s.tiny then pr.totalCommentsCount else nil },
 	}
 	if pr.checkCount > 0 then
 		table.insert(options, { value = "Checks", label = "Checks", count = if count > 0 then count else nil })

@@ -11,7 +11,8 @@ function M.new(zeron, api, storage, props)
 		search = ui.use_state(resume and resume.search or ""), filter = ui.use_state(resume and resume.filter or "review-requested:@me"),
 		inbox = {}, history = resume and resume.history or {}, busy = ui.use_state(false), buffers = {},
 		inboxOffset = ui.use_state(resume and resume.inboxOffset or 0), overviewOffset = ui.use_state(0),
-		commentsOffset = ui.use_state(0), checksOffset = ui.use_state(0), stepOffset = ui.use_state(0),
+		activityOffset = ui.use_state(0), activityAtEnd = ui.use_state(false),
+		checksOffset = ui.use_state(0), stepOffset = ui.use_state(0),
 		section = "Overview", split = false, filterThreads = "All", checkScope = "All",
 	}
 	local request = 0
@@ -19,9 +20,9 @@ function M.new(zeron, api, storage, props)
 	local remembered = {
 		"section", "file", "thread", "filterThreads", "checkScope", "split", "raw", "line", "side",
 		"drawer", "verdict", "agentPage", "destination", "target", "treeHidden", "folded", "expandedSteps",
-		"replyTo", "model", "effort", "catalog", "revealFile", "revealThread", "linkComment", "checkRun",
+		"replyTo", "model", "effort", "catalog", "revealFile", "revealThread", "linkComment", "activityTarget", "checkRun",
 	}
-	local offsets = { "overviewOffset", "diffOffset", "fileOffset", "commentsOffset", "checksOffset", "stepOffset" }
+	local offsets = { "overviewOffset", "diffOffset", "fileOffset", "activityOffset", "checksOffset", "stepOffset" }
 	ui.on_cleanup(function()
 		active = false
 		if props.tab then return end
@@ -35,6 +36,7 @@ function M.new(zeron, api, storage, props)
 			page.path = s.files[s.file] and s.files[s.file].filename
 			page.folders, page.filterFiles = s.folders:peek(), s.filterFiles:peek()
 			for _, key in remembered do page[key] = s[key] end
+			if s.activityAtEnd:peek() then page.activityTarget = "latest" end
 			for _, key in offsets do page[key] = s[key]:peek() end
 		end
 		storage.sidebar = page
@@ -142,8 +144,8 @@ function M.new(zeron, api, storage, props)
 	function s.discuss(t)
 		s.thread, s.filterThreads, s.revealThread = t.id, "All", t.id
 		s.folded[t.id] = false
-		s.commentsOffset:set(0)
-		s.go("Comments")
+		s.activityOffset:set(0)
+		s.go("Activity")
 	end
 
 	function s.saveDrafts()
@@ -208,9 +210,10 @@ function M.new(zeron, api, storage, props)
 		end
 		local comment = string.match(suffix, "#discussion_r(%d+)") or string.match(suffix, "#r(%d+)$")
 		if comment then
-			s.section, s.thread, s.linkComment = "Comments", nil, comment
+			s.section, s.thread, s.linkComment = "Activity", nil, comment
 		elseif string.match(suffix, "#issuecomment%-") or string.match(suffix, "#pullrequestreview%-") then
-			s.section, s.thread = "Comments", "general"
+			s.section, s.thread = "Activity", "general"
+			s.activityTarget = string.match(suffix, "#[%w%-]+")
 		end
 	end
 
@@ -230,6 +233,7 @@ function M.new(zeron, api, storage, props)
 			s.folders:set({})
 			s.filterFiles:set("")
 			s.filterThreads, s.checkScope, s.verdict = "All", "All", "COMMENT"
+			s.activityTarget = "latest"
 			s.preview, s.editDraft, s.agentPage, s.destination = false, nil, nil, "local"
 			s.summary:set("")
 			for _, key in offsets do s[key]:set(0) end
@@ -265,6 +269,7 @@ function M.new(zeron, api, storage, props)
 					s.folded, s.expandedSteps, s.revealFile = {}, {}, true
 					s.folders:set({})
 					s.verdict, s.agentPage, s.destination = "COMMENT", nil, "local"
+					s.activityTarget = "latest"
 					s.diffOffset:set(0)
 					if pr.state == "OPEN" then s.message = "The diff changed. Review the latest changes before posting." end
 				end
@@ -286,7 +291,7 @@ function M.new(zeron, api, storage, props)
 			s.refresh()
 		end
 		ui.task(function()
-			local section = if s.section == "Comments" and s.thread == "general" then "Discussion" else s.section
+			local section = if s.section == "Activity" and s.thread ~= "general" then "Threads" else s.section
 			local ok, pr = pcall(api.pull, ref, reload, section, #s.files == 0)
 			if not active or token ~= request then return end
 			if ok then

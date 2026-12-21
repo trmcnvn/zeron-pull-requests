@@ -189,7 +189,7 @@ function M.drafts(s, entries, agent, save, posted)
 		ui.effect(function()
 			if s.summary:get() ~= s.savedSummary and s.pr == pr then s.saveDrafts() end
 		end)
-		table.insert(result, U.row(U.action("arrow-left", "Back to comments", function() s.go("Comments") end, "back-comments"),
+		table.insert(result, U.row(U.action("arrow-left", "Back to activity", function() s.go("Activity") end, "back-activity"),
 			U.title(if canReview then "Pending review" else "Local drafts"), U.space(), if canReview then U.badge("Local drafts") else nil))
 		if canReview and not pr.viewerDidAuthor then
 			table.insert(result, Select { name = "Review decision", value = ui.use_state(verdict), options = options, size = "sm", w_full = true,

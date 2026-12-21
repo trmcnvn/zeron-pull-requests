@@ -12,10 +12,16 @@ Zeron asks for `ui.replace` because the plugin wraps `@app/screens/shell/plugin_
 
 - **Overview** shows the description and one merge status badge.
 - **Code** expands the selected file’s parent folders in Zeron’s file tree. On a narrow panel, select **Show file tree**. Choose **Split** on a wide panel to compare both sides. Use the document icon to select patch text.
-- **Comments** opens on **Discussion** for general comments and reviews. Select **All threads** to see replies under the original comments. **Show in code** jumps to the current location. Reply, resolve and reopen actions update GitHub immediately.
+- **Activity** opens on **Timeline**. It shows commits, force-pushes, comments and reviews in GitHub’s order, with the newest at the bottom. The tab count is GitHub’s comment count. Select **All threads** for code conversations or **Show in code** to jump to the diff. Reply, resolve and reopen actions update GitHub immediately.
 - **Checks** appears when GitHub reports checks, including queued and running jobs. It groups jobs by workflow. Select a job, then expand a completed GitHub Actions step to read its log. Open annotations separately. For other providers, follow the check link.
 
 The sidebar restores your last view when you return from a chat. In memory, the inbox stays fresh for five minutes and a PR for two minutes. Refresh checks GitHub immediately. The file index uses both commit IDs and stays cached for ten minutes. Code loads names in pages of 100 and fetches one patch at a time. It keeps up to 16 recent patches per index. Threads fetch messages when expanded on screen.
+
+## Read the timeline
+
+A comment shows **after** and the preceding commit when it is in the loaded history. A review shows **on** and the revision the reviewer checked. Select a short commit ID to open it on GitHub. Times are local. Commit times come from Git and can differ from push times.
+
+Activity loads the latest 16 events. Select **Load earlier activity** at the top for the preceding page. Expand the inline comment count under a review to read its comments.
 
 ## Merge a pull request
 
@@ -26,7 +32,7 @@ The sidebar restores your last view when you return from a chat. In memory, the 
 Select **+** beside a line or drag **+** across lines in the same diff hunk. You can also click a line and Shift-click the last line.
 
 - **Comment on GitHub** sends that comment immediately. You can still comment on an unlocked PR with read access.
-- **Start review** or **Add to review** saves a draft in Zeron. Open **Pending** from Code or Comments to edit drafts and select a decision. With no drafts, use **Comments → Drafts** for a summary or decision.
+- **Start review** or **Add to review** saves a draft in Zeron. Open **Pending** from Code or Activity to edit drafts and select a decision. With no drafts, use **Activity → Drafts** for a summary or decision.
 
 On an open PR with write access, choose **Preview review**, then **Post review on GitHub**. PR Review checks your access and both commits again before it posts. Without write access, use **Save draft** to keep notes in Zeron. You can read drafts for the previous diff. Drafts and viewed files use Zeron’s local plugin store.
 

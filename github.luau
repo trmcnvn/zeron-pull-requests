@@ -65,10 +65,36 @@ query Conversations($ids:[ID!]!, $after:String, $context:Boolean!, $bodies:Boole
   }
 }]]
 
-local discussion = [[
-comments(last:10, before:$comments) @include(if:$withComments) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt url } }
-reviews(last:10, before:$reviews) @include(if:$withReviews) { pageInfo { hasPreviousPage startCursor } nodes { id author { login } body submittedAt state url } }
+local activity = [[
+timelineItems(last:16, before:$before, itemTypes:[PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, HEAD_REF_FORCE_PUSHED_EVENT]) {
+  pageInfo { hasPreviousPage startCursor }
+  nodes {
+    __typename
+    ... on PullRequestCommit {
+      commit { abbreviatedOid url messageHeadline committedDate author { name user { login } } }
+    }
+    ... on IssueComment { id author { login } body createdAt url }
+    ... on PullRequestReview {
+      id author { login } body submittedAt state url commit { abbreviatedOid url } comments { totalCount }
+    }
+    ... on HeadRefForcePushedEvent {
+      actor { login } createdAt beforeCommit { abbreviatedOid url } afterCommit { abbreviatedOid url }
+    }
+  }
+}
 ]]
+
+local reviewComments = [[
+query ReviewComments($id:ID!, $after:String) {
+  node(id:$id) {
+    ... on PullRequestReview {
+      comments(first:6, after:$after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { path line originalLine body url replyTo { author { login } } }
+      }
+    }
+  }
+}]]
 
 local checks = [[
 commits(last:1) { nodes { commit { statusCheckRollup {
@@ -231,18 +257,16 @@ function M.new(zeron: any): any
 		return inboxPage(filter .. "/" .. (after or ""), force, filter, after)
 	end
 
-	local function read(ref, operation, fields, pr, after)
+	local function read(ref, operation, fields, pr, cursor)
 		local owner, name = string.match(ref.repo, "^([^/]+)/(.+)$")
 		local vars = { owner = owner, name = name, number = ref.number }
 		local parameters = ""
 		if string.find(fields, "$after", 1, true) then
 			parameters = ", $after: String"
-			vars.after = after
-		elseif string.find(fields, "$comments", 1, true) then
-			parameters = ", $comments: String, $reviews: String, $withComments: Boolean!, $withReviews: Boolean!"
-			if pr then vars.comments, vars.reviews = pr.moreComments, pr.moreReviews end
-			vars.withComments = not pr or not pr.events or pr.moreComments ~= nil
-			vars.withReviews = not pr or not pr.events or pr.moreReviews ~= nil
+			vars.after = cursor
+		elseif string.find(fields, "$before", 1, true) then
+			parameters = ", $before: String"
+			vars.before = cursor
 		end
 		local query = "query " .. operation .. "($owner:String!, $name:String!, $number:Int!" .. parameters
 			.. ") { repository(owner:$owner, name:$name) { pullRequest(number:$number) { headRefOid baseRefOid " .. fields .. " } } }"
@@ -358,28 +382,39 @@ function M.new(zeron: any): any
 		if next(byId) then error("A conversation is unavailable. Refresh the pull request.", 0) end
 	end
 
-	local function addDiscussion(pr, data)
-		local events = pr.events or {}
-		for _, name in { "comments", "reviews" } do
-			local key = if name == "comments" then "moreComments" else "moreReviews"
-			if data[name] then
-				for _, item in data[name].nodes do
-					if name == "comments" or (item.submittedAt and (item.body ~= "" or item.state ~= "COMMENTED")) then
-						table.insert(events, item)
-					end
-				end
-				local info = data[name].pageInfo
-				pr[key] = if info.hasPreviousPage then info.startCursor else nil
-			end
+	local function addActivity(pr, cursor, result)
+		if pr.moreActivity ~= cursor or (not cursor and pr.events) then return end
+		local events = {}
+		for _, item in result.nodes do
+			if item.__typename == "PullRequestReview" and not item.submittedAt then continue end
+			table.insert(events, item)
 		end
-		table.sort(events, function(a, b) return (a.submittedAt or a.createdAt) > (b.submittedAt or b.createdAt) end)
+		if pr.events then table.move(pr.events, 1, #pr.events, #events + 1, events) end
+		local previous
+		for _, item in events do
+			if item.__typename == "PullRequestCommit" then previous = item.commit
+			elseif item.__typename == "HeadRefForcePushedEvent" then previous = item.afterCommit
+			elseif item.__typename == "IssueComment" then item.afterCommit = previous end
+		end
 		pr.events = events
+		pr.moreActivity = if result.pageInfo.hasPreviousPage then result.pageInfo.startCursor else nil
 	end
 
-	function api.discussion(pr)
-		local comments, reviews, events = pr.moreComments, pr.moreReviews, pr.events
-		local data = read(pr.ref, "Discussion", discussion, pr)
-		if pr.events == events and pr.moreComments == comments and pr.moreReviews == reviews then addDiscussion(pr, data) end
+	function api.activity(pr)
+		local cursor = pr.moreActivity
+		local result = read(pr.ref, "Activity", activity, pr, cursor).timelineItems
+		addActivity(pr, cursor, result)
+	end
+
+	function api.reviewComments(item)
+		local cursor = item.moreInline
+		local data = graphql(reviewComments, { id = item.id, after = cursor })
+		if not data.node or not data.node.comments then error("Review unavailable. Refresh the pull request.", 0) end
+		if cursor ~= item.moreInline or (not cursor and item.inline) then return end
+		local result = data.node.comments
+		item.inline = item.inline or {}
+		for _, comment in result.nodes do table.insert(item.inline, comment) end
+		item.moreInline = pageInfo(result)
 	end
 
 	local function addChecks(pr, cursor, data)
@@ -404,15 +439,15 @@ function M.new(zeron: any): any
 	end
 
 	local pull, cached = memoize(120, 6, function(ref, section, needPaths)
-		local threads = section == "Code" or section == "Comments"
+		local threads = section == "Code" or section == "Threads"
 		local fields = summary .. (if threads then anchors else "reviewThreads { totalCount } ")
-			.. (if section == "Discussion" then discussion else "comments { totalCount } ")
 		fields ..= if section == "Checks" then checks else checkSummary
 		if section == "Overview" then fields ..= description
+		elseif section == "Activity" then fields ..= activity
 		elseif section == "Code" and needPaths then fields ..= paths end
 		local pr = read(ref, "Pull", fields)
 		pr.ref, pr.jobs, pr.checks, pr.threads = ref, {}, {}, {}
-		pr.threadCount, pr.commentCount = pr.reviewThreads.totalCount, pr.comments.totalCount
+		pr.threadCount = pr.reviewThreads.totalCount
 		pr.index = index(ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid, false)
 		pr.threadsReady = pr.threadCount == 0
 		if threads then addThreads(pr, nil, pr.reviewThreads) end
@@ -421,8 +456,8 @@ function M.new(zeron: any): any
 		local rollup = M.rollup(pr)
 		pr.checkCount = if rollup then rollup.contexts.totalCount else 0
 		if section == "Checks" then addChecks(pr, nil, pr) end
-		if section == "Discussion" then addDiscussion(pr, pr) end
-		pr.reviewThreads, pr.comments, pr.reviews, pr.files = nil, nil, nil, nil
+		if section == "Activity" then addActivity(pr, nil, pr.timelineItems) end
+		pr.reviewThreads, pr.timelineItems, pr.files = nil, nil, nil
 		return pr
 	end)
 

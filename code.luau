@@ -118,7 +118,7 @@ local function editor(s, file)
 		if drawer.thread == t.id then
 			return U.col(
 				U.row(U.label(Threads.location(t)), U.space(),
-					U.button("Comments", function() s.discuss(t) end, "ghost", "all-comments"),
+					U.button("Activity", function() s.discuss(t) end, "ghost", "all-activity"),
 					U.action("close", "Close thread", close, "close-thread")),
 				Threads.discussion(s, t, true)
 			)
