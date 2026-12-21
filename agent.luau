@@ -60,6 +60,13 @@ local harnesses = {
 	{ id = "claude-code", label = "Claude Code", mark = "claude" },
 }
 
+local function localDevice(zeron)
+	for _, device in zeron.devices():peek() do
+		if device.here then return device.id end
+	end
+	return nil
+end
+
 local function choices(zeron)
 	local result = { { value = "default", label = "Zeron default", harness = harnesses[1].id } }
 	for _, h in harnesses do
@@ -106,8 +113,17 @@ local function setup(s, existing)
 	local function launch(input)
 		local text, destination = Github.trim(input), mode:peek()
 		if s.busy:peek() or s.loading or text == "" then return end
+		local device = localDevice(s.zeron)
+		if not device then
+			s.message = "Zeron could not identify this device. Try again in a moment."
+			s.refresh()
+			return
+		end
 		local harness, name = string.match(model:peek() or "", "^([^/]+)/(.+)$")
-		local opts = { prompt = prompt(pr, text, destination), harness = harness, model = name, effort = if name then effort:peek() else nil }
+		local opts = {
+			device = device, prompt = prompt(pr, text, destination),
+			harness = harness, model = name, effort = if name then effort:peek() else nil,
+		}
 		s.busy:set(true)
 		s.message = nil
 		ui.task(function()

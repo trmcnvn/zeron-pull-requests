@@ -21,7 +21,9 @@
   "signature": {
     "files": {
       "README.md": "0d4cd3eaee70ae417483c6d95757e7c50eb298f046b8c968975767a4d7daf5a6",
-      "agent.luau": "115342493bc0abdf6b83c8ca4c5608378246eb18ebd180b5f276796f47338847",
+      "agent.luau": "7b9cc907ef04b55f9f17833a911f3f9c7fb5903d140aaba67536e67ee8f5d42c",
+      "assets/icons/claude-mark.svg": "3bb7e0ead26c7cef3be21b61e65e6ddc62a8958e0f4d0e1d940d9fe910b8e5d4",
+      "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
       "checks.luau": "f82a74c081c7ee4d894be1a1cf8bd9b0de472d2299e5a1f94e406d96a5b13530",
       "code.luau": "f475b4b676f6391eea82cf9161c5ed4a2fbf919ccec24be1faa974c360d35bf3",
       "github.luau": "4ae2b0ff2cff34cfc308b5c636dc33c962452d50502473a9c13d8f42267a7740",
@@ -37,7 +39,7 @@
       "zeron.luau": "66b8049da842b0dcd38bedd461c74ae3aa0863249032a1246a4086fea44d6185"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "RcqiIQebwZZd-Kg2Rmi1NjA5PI02tWETs0wQMGT0lxPmFtluaK_Qi25ao_XtU7025yb-3hXKnOgm-4A7uI7JCw"
+    "sig": "KB3gtSpmSImZYpdBFjMg1fsWm4akX_PunQPFrvcQVL2ui9SOWpMi_xv51KpEsJ9bClTmkcX9rzJhZdQjHTHfAQ"
   },
   "tools": [
     {
