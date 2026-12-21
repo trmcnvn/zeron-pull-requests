@@ -48,7 +48,7 @@ function U.pad(child, small)
 end
 
 function U.title(title)
-	return Text { title, style = "heading", wrap = true, shrink = 1, min_w = 0 }
+	return Text { title, style = "title", wrap = true, shrink = 1, min_w = 0 }
 end
 
 function U.label(title)
@@ -56,11 +56,15 @@ function U.label(title)
 end
 
 function U.hint(text, tone)
-	return Text { text, tone = tone or "secondary", style = "caption", wrap = true, shrink = 1, min_w = 0 }
+	return Text {
+		text, style = "caption", wrap = true, shrink = 1, min_w = 0,
+		tone = if tone == "warning" then "secondary" else tone or "secondary",
+		color = if tone == "warning" then "$warning" else nil,
+	}
 end
 
 function U.mono(text, tone)
-	return Text { text, style = "mono", tone = tone or "secondary", wrap = true, shrink = 1, min_w = 0 }
+	return Text { text, style = "mono", tone = tone or "secondary", wrap = true, shrink = 1, min_w = 0, selectable = true }
 end
 
 function U.ell(text, strong)
@@ -159,7 +163,9 @@ function U.checkBadge(check)
 	local status = Github.status(check)
 	local tones = { failed = "danger", passed = "success", running = "warning", skipped = "neutral" }
 	local icons = { failed = "close-circle", passed = "check-circle", running = "clock-circle", skipped = "minus" }
-	local title = string.upper(string.sub(status, 1, 1)) .. string.sub(status, 2)
+	local detail = { CANCELLED = "Cancelled", TIMED_OUT = "Timed out", ACTION_REQUIRED = "Action required",
+		STALE = "Stale", NEUTRAL = "Neutral", STARTUP_FAILURE = "Startup failed", QUEUED = "Queued", WAITING = "Waiting" }
+	local title = detail[check.conclusion or check.status] or string.upper(string.sub(status, 1, 1)) .. string.sub(status, 2)
 	return U.badge(title, tones[status], icons[status])
 end
 

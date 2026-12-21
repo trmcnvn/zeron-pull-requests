@@ -159,7 +159,7 @@ function M.new(zeron: any): any
 		while moreThreads or moreChecks do
 			vars.threads, vars.checks = moreThreads, moreChecks
 			local page = fetch()
-			if page.headRefOid ~= pr.headRefOid then error("The PR changed while loading. Refresh to review the latest commit.", 0) end
+			if page.headRefOid ~= pr.headRefOid or page.baseRefOid ~= pr.baseRefOid then error("The PR changed while loading. Refresh to review the latest commit.", 0) end
 			if moreThreads then
 				for _, t in page.reviewThreads.nodes do table.insert(pr.threads, t) end
 				moreThreads = pageInfo(page.reviewThreads)

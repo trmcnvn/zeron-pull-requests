@@ -9,7 +9,7 @@ function M.new(zeron, api, storage, props)
 		tick = ui.use_state(0), width = ui.use_state(0),
 		search = ui.use_state(""), filter = ui.use_state("review-requested:@me"),
 		inbox = {}, history = {}, busy = ui.use_state(false), buffers = {},
-		section = "Overview", split = false, filterThreads = "All", checkScope = "All",
+		section = "Overview", split = false, partSize = 600, filterThreads = "All", checkScope = "All",
 	}
 	local request = 0
 	local active = true
@@ -83,8 +83,9 @@ function M.new(zeron, api, storage, props)
 	end
 
 	function s.anchor(file, line, side)
+		if not line then return nil end
 		for i, l in s.lines(file) do
-			if line and ((side == "LEFT" and l.old == line) or (side ~= "LEFT" and l.new == line)) then return i end
+			if (side == "LEFT" and l.old == line) or (side ~= "LEFT" and l.new == line) then return i end
 		end
 		return nil
 	end
@@ -96,8 +97,9 @@ function M.new(zeron, api, storage, props)
 			return
 		end
 		s.diffOffset:set(0)
+		s.raw = false
 		s.file, s.line, s.side, s.drawer = n, line, side or "RIGHT", drawer
-		s.chunk = math.floor(((s.anchor(s.files[n], line, side) or 1) - 1) / 160)
+		s.chunk = math.floor(((s.anchor(s.files[n], line, side) or 1) - 1) / s.partSize)
 		s.go("Code")
 	end
 
@@ -112,7 +114,7 @@ function M.new(zeron, api, storage, props)
 	end
 
 	function s.saveDrafts()
-		storage.drafts(s.ref.url):set({ head = s.pr.headRefOid, entries = s.drafts, summary = s.summary:peek(), older = s.older })
+		storage.drafts(s.ref.url):set({ head = s.pr.headRefOid, base = s.pr.baseRefOid, entries = s.drafts, summary = s.summary:peek(), older = s.older })
 	end
 
 	s.diffOffset = ui.use_state(0)
@@ -121,14 +123,14 @@ function M.new(zeron, api, storage, props)
 	local function readDrafts(pr)
 		local saved = storage.drafts(s.ref.url):peek()
 		s.drafts, s.older = {}, saved and saved.older
-		if saved and saved.head == pr.headRefOid then
+		if saved and saved.head == pr.headRefOid and saved.base == pr.baseRefOid then
 			for _, entry in saved.entries or {} do table.insert(s.drafts, table.clone(entry)) end
 			s.summary:set(saved.summary or "")
 		elseif saved and (#(saved.entries or {}) > 0 or (saved.summary or "") ~= "") then
-			s.older = { head = saved.head, entries = saved.entries, summary = saved.summary }
+			s.older = { head = saved.head, base = saved.base, entries = saved.entries, summary = saved.summary }
 		end
 		local seen = storage.viewed(s.ref.url):peek()
-		s.viewed = if seen and seen.head == pr.headRefOid then table.clone(seen.files or {}) else {}
+		s.viewed = if seen and seen.head == pr.headRefOid and seen.base == pr.baseRefOid then table.clone(seen.files or {}) else {}
 	end
 
 	local function deepLink(ref)
@@ -141,7 +143,7 @@ function M.new(zeron, api, storage, props)
 				if id and check.databaseId == id then s.check = i end
 			end
 		end
-		local comment = string.match(suffix, "#discussion_r(%d+)")
+		local comment = string.match(suffix, "#discussion_r(%d+)") or string.match(suffix, "#r(%d+)$")
 		if comment then
 			for _, t in s.pr.threads do
 				for _, item in t.comments.nodes do
@@ -167,11 +169,9 @@ function M.new(zeron, api, storage, props)
 		local token = request
 		if not reload then
 			s.pr, s.files, s.thread, s.drawer, s.line, s.side = nil, {}, nil, nil, nil, nil
-			s.section, s.file, s.chunk, s.check = "Overview", 1, 0, 1
+			s.section, s.file, s.chunk, s.check, s.raw = "Overview", 1, 0, 1, false
 			s.filterThreads, s.checkScope, s.verdict = "All", "All", "COMMENT"
 			s.preview, s.editDraft, s.agentPage, s.destination = false, nil, nil, "local"
-			s.buffers = s.history[ref.url] or {}
-			s.history[ref.url] = s.buffers
 			s.summary:set("")
 			s.fileOffset:set(0)
 			s.diffOffset:set(0)
@@ -188,19 +188,29 @@ function M.new(zeron, api, storage, props)
 			end
 			local hasFiles, result = pcall(api.files, ref)
 			if not active or token ~= request then return end
-			local changed = s.pr and s.pr.headRefOid ~= pr.headRefOid
+			local changed = s.pr and (s.pr.headRefOid ~= pr.headRefOid or s.pr.baseRefOid ~= pr.baseRefOid)
+			local selected = s.pr and s.pr.checks[s.check]
 			local previous = s.files[s.file]
 			s.pr, s.loading, s.jobs = pr, false, {}
 			s.files = if hasFiles then result else {}
 			if not hasFiles then s.fileError = Github.reason(result) end
+			if selected then
+				s.check = 1
+				for i, check in pr.checks do
+					if check.id == selected.id then s.check = i break end
+				end
+			end
 			if not reload or changed then
+				local revision = ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid
+				s.buffers = s.history[revision] or {}
+				s.history[revision] = s.buffers
 				s.summary:set("")
 				readDrafts(pr)
 				if changed then
 					s.section, s.line, s.drawer, s.chunk, s.preview = "Overview", nil, nil, 0, false
-					s.verdict, s.agentPage, s.buffers = "COMMENT", nil, {}
-					s.history[ref.url] = s.buffers
-					s.message = "New commits arrived. Review the current diff before posting."
+					s.verdict, s.agentPage, s.destination = "COMMENT", nil, "local"
+					s.diffOffset:set(0)
+					s.message = "The diff changed. Review the latest changes before posting."
 				end
 			end
 			if previous then s.file = s.fileFor(previous.filename) or 1 end

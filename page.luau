@@ -95,7 +95,7 @@ return function(zeron, api, storage)
 			local report = ""
 			if s.ref then
 				local r = storage.agent(s.ref.url):get()
-				report = if r then (r.chat or "") .. (r.status or "") else ""
+				report = if r then (r.chat or "") .. (r.status or "") .. tostring(r.version or 0) else ""
 			end
 			return `{bucket}/{s.tick:get()}/{report}`
 		end

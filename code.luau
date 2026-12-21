@@ -61,11 +61,15 @@ local function toolbar(s, file, tree, total, split)
 	end
 	local function toggleView(value)
 		s.viewed[path] = if value then true else nil
-		s.storage.viewed(s.ref.url):set({ head = s.pr.headRefOid, files = s.viewed })
+		s.storage.viewed(s.ref.url):set({ head = s.pr.headRefOid, base = s.pr.baseRefOid, files = s.viewed })
 		s.refresh()
 	end
 	local function toggleSplit()
 		s.split = not s.split
+		s.refresh()
+	end
+	local function raw()
+		s.raw = not s.raw
 		s.refresh()
 	end
 	local function openFile()
@@ -76,7 +80,8 @@ local function toolbar(s, file, tree, total, split)
 		if tree then U.ell(path, true) else nil, status, U.stat(file),
 		if not tree then U.space() else nil,
 		Checkbox { name = "Mark file viewed", label = "Viewed", value = function() return s.viewed[path] == true end, on_change = toggleView },
-		if not s.narrow then U.button(if split then "Unified" else "Split", toggleSplit, "secondary", "split-diff") else nil,
+		if not s.narrow and not s.raw then U.button(if split then "Unified" else "Split", toggleSplit, "secondary", "split-diff") else nil,
+		if file.patch and file.patch ~= "" then U.action(if s.raw then "file-diff" else "document", if s.raw then "Show highlighted diff" else "Select patch text", raw, "patch-text") else nil,
 		U.action("alt-arrow-left", "Previous file", function() move(-1) end, "previous-file", s.file <= 1),
 		U.action("alt-arrow-right", "Next file", function() move(1) end, "next-file", s.file >= #s.files),
 		U.action("arrow-up-right", "Open file on GitHub", openFile, "file-external")
@@ -85,7 +90,8 @@ local function toolbar(s, file, tree, total, split)
 		if not tree then picker(s) else nil,
 		controls,
 		if file.previous_filename then U.hint("Renamed from " .. file.previous_filename) else nil,
-		if total > 1 then U.row(U.hint(`Part {s.chunk + 1} of {total}`), U.space(),
+		if s.raw then U.row(U.label("Patch text"), U.space(), U.button("Back to diff", raw, "secondary", "back-diff"))
+		elseif total > 1 then U.row(U.hint(`Part {s.chunk + 1} of {total}`), U.space(),
 			U.action("alt-arrow-up", "Previous part", function() page(-1) end, "prev-part", s.chunk == 0),
 			U.action("alt-arrow-down", "Next part", function() page(1) end, "next-part", s.chunk + 1 >= total)) else nil,
 		if #s.files < s.pr.changedFiles then U.hint(`GitHub returned {#s.files} of {s.pr.changedFiles} files.`, "warning") else nil,
@@ -115,11 +121,14 @@ local function inspector(s, file)
 end
 
 local function diff(s, file, split, drawer)
+	if s.raw and file.patch then
+		return U.scroll(U.pad(U.mono(file.patch, "primary"), true), "plain-patch")
+	end
 	local lines = s.lines(file)
 	local runs = Git.highlight(lines, file.filename) or {}
-	local from = s.chunk * 160
+	local from = s.chunk * s.partSize
 	local part = {}
-	for n = from + 1, math.min(from + 160, #lines) do table.insert(part, lines[n]) end
+	for n = from + 1, math.min(from + s.partSize, #lines) do table.insert(part, lines[n]) end
 	local anchor = s.anchor(file, s.line, s.side)
 	local frame
 	local focused = false
@@ -225,10 +234,10 @@ return function(s)
 	if s.fileError then return U.empty("Could not load files", s.fileError, U.button("Retry", function() s.open(s.ref, true) end)) end
 	local file = s.files[s.file]
 	if not file then return U.empty("No changes", "This pull request has no changed files.") end
-	local total = math.max(1, math.ceil(#s.lines(file) / 160))
+	local total = math.max(1, math.ceil(#s.lines(file) / s.partSize))
 	s.chunk = math.min(s.chunk, total - 1)
-	local split = s.split and not s.narrow
-	local drawer = inspector(s, file)
+	local split = s.split and not s.narrow and not s.raw
+	local drawer = if s.raw then nil else inspector(s, file)
 	local tree = s.wide and (not drawer or s.large) and (not split or (s.large and not drawer))
 	return ui.row { w_full = true, grow = 1, basis = 0, min_h = 0,
 		if tree then files(s) else nil,

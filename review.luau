@@ -42,7 +42,7 @@ end
 local function card(s, entries, i, agent, save)
 	local entry = entries[i]
 	local editing = s.editDraft == i
-	local name = if agent then `finding-{i}` else key(entry.path, entry.side, entry.line)
+	local name = if agent then `finding-{agent.chat}-{i}` else key(entry.path, entry.side, entry.line)
 	local field = if editing then U.field(s, name, entry.body) else nil
 	local function finish()
 		s.buffers[name], s.editDraft = nil, nil
@@ -99,11 +99,18 @@ function M.drafts(s, entries, agent, save, posted)
 	end
 	local pr = s.pr
 	local verdict = if agent then "COMMENT" else s.verdict
+	local summaryKey = if agent then "agent-summary-" .. agent.chat else nil
+	local field = if agent then U.field(s, summaryKey) else s.summary
 	local function summary()
-		return if agent then "" else Github.trim(s.summary:peek())
+		local text = Github.trim(field:peek())
+		if verdict == "COMMENT" and text == "" and #chosen > 0 then
+			return if #chosen == 1 then "Please see the inline comment." else "Please see the inline comments."
+		end
+		return text
 	end
 	local function disabled()
-		if not agent then s.summary:get() end
+		field:get()
+		if agent and #chosen == 0 then return true end
 		return s.busy:get() or s.editDraft ~= nil or invalid or pr.state ~= "OPEN"
 			or (summary() == "" and ((verdict == "COMMENT" and #chosen == 0) or verdict == "REQUEST_CHANGES"))
 	end
@@ -111,6 +118,7 @@ function M.drafts(s, entries, agent, save, posted)
 		if disabled() then return end
 		local text = summary()
 		s.write(function() return s.api.review(pr, verdict, text, chosen) end, function()
+			if summaryKey then s.buffers[summaryKey] = nil end
 			posted(kept)
 			s.preview, s.editDraft = false, nil
 			s.zeron.toast("Review posted on GitHub")
@@ -130,7 +138,9 @@ function M.drafts(s, entries, agent, save, posted)
 		table.insert(result, U.title("Preview GitHub review"))
 		table.insert(result, U.hint(`{pr.ref.repo} #{pr.number} · {string.sub(pr.headRefOid, 1, 7)} · {labels[verdict]} · {#chosen} inline {if #chosen == 1 then "comment" else "comments"}`))
 		if summary() ~= "" then table.insert(result, U.md(summary())) end
-	elseif not agent then
+	elseif agent then
+		table.insert(result, U.note(field, "Review summary", 2))
+	else
 		local last = s.summary:peek()
 		ui.effect(function()
 			local nextValue = s.summary:get()
@@ -147,7 +157,7 @@ function M.drafts(s, entries, agent, save, posted)
 			U.button("Open code", function() s.go("Code") end, "secondary", "add-drafts"))) end
 	end
 	if #entries > 0 and not s.preview then
-		table.insert(result, U.hint(`{#chosen} of {#entries} comments selected for GitHub`))
+		table.insert(result, U.hint(`{#chosen} of {#entries} {if #entries == 1 then "comment" else "comments"} selected for GitHub`))
 	end
 	for _, item in cards do table.insert(result, item) end
 	if pr.state ~= "OPEN" then
@@ -174,7 +184,7 @@ function M.view(s)
 	end
 	local previous = {}
 	if s.older then
-		table.insert(previous, U.hint(`Drafts on {string.sub(s.older.head, 1, 7)} are excluded. Review the new diff and add any comments that still apply.`, "warning"))
+		table.insert(previous, U.hint(`Drafts for the previous diff at {string.sub(s.older.head, 1, 7)} are excluded. Review the new diff and add any comments that still apply.`, "warning"))
 		if s.older.summary and s.older.summary ~= "" then table.insert(previous, U.md(s.older.summary)) end
 		for _, entry in s.older.entries or {} do table.insert(previous, U.card(U.mono(where(entry)), U.md(entry.body))) end
 	end

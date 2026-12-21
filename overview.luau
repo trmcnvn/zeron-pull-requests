@@ -68,7 +68,6 @@ return function(s)
 		U.row(U.person(pr.author), U.mono(pr.headRefName), U.icon("arrow-right"), U.mono(pr.baseRefName), U.stat(pr))
 	)
 	local changes = U.col(
-		U.label("Description"),
 		if body == "" then U.hint("No description provided.") else U.md(string.sub(body, 1, 16000)),
 		if #body > 16000 then U.button("Full description on GitHub", function() s.zeron.open_url(pr.url) end, "ghost") else nil,
 		U.line(), files(s)
