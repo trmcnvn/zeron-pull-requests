@@ -16,6 +16,10 @@ function M.location(t)
 	return t.path .. (if line then ":" .. span else "") .. (if t.diffSide == "LEFT" then " (old)" else "")
 end
 
+local function canReply(s, thread)
+	return Github.canComment(s.pr) and (not thread or thread.viewerCanReply)
+end
+
 local function compose(s, thread)
 	local id = if thread then thread.id else "general"
 	local key = "reply-" .. id
@@ -27,7 +31,7 @@ local function compose(s, thread)
 	end
 	local function send()
 		local body = Github.trim(field:peek())
-		if body == "" then return end
+		if body == "" or not canReply(s, thread) then return end
 		local ref = s.ref
 		s.write(function()
 			if thread then s.api.reply(thread.id, body) else s.api.comment(ref, body) end
@@ -95,7 +99,7 @@ local function post(s, thread, item, i)
 			if to then U.hint("replied to @" .. to) else nil,
 			if item.state then U.badge(decisions[item.state] or item.state) else nil,
 			U.hint(U.age(item.submittedAt or item.createdAt), "tertiary"), U.space(),
-			if body ~= "" and (not thread or thread.viewerCanReply) then U.button("Quote reply", quote, "ghost", "quote-" .. item.id) else nil,
+			if body ~= "" and canReply(s, thread) then U.button("Quote reply", quote, "ghost", "quote-" .. item.id) else nil,
 			if item.url then U.action("arrow-up-right", "Open comment on GitHub", function() s.zeron.open_url(item.url) end, "open-" .. item.id) else nil),
 		if body ~= "" then U.md(body) elseif not item.state then U.hint("No visible text.") else nil
 	)
@@ -161,9 +165,10 @@ function M.discussion(s, t, compact)
 	if t.more then
 		table.insert(rows, U.more(s, "replies-" .. t.id, "Show more replies", function() s.api.conversations({ t }, t.more) end))
 	end
-	if s.replyTo[t.id] then table.insert(rows, compose(s, t)) end
+	local allowed = canReply(s, t)
+	if allowed and s.replyTo[t.id] then table.insert(rows, compose(s, t)) end
 	table.insert(rows, U.row(
-		if not s.replyTo[t.id] and t.viewerCanReply then U.button("Reply", reply, "secondary", "reply-" .. t.id) else nil,
+		if allowed and not s.replyTo[t.id] then U.button("Reply", reply, "secondary", "reply-" .. t.id) else nil,
 		U.space(),
 		if canResolve then U.button(if t.isResolved then "Reopen on GitHub" else "Resolve on GitHub", resolve, "ghost", "resolve-" .. t.id, s.busy) else nil
 	))
@@ -214,12 +219,14 @@ local function general(s)
 	local pr = s.pr
 	if not pr.events then return U.wait(s, "discussion", "Reading discussion", function() s.api.discussion(pr) end) end
 	local more = pr.moreComments or pr.moreReviews
+	local composeRow = if Github.canComment(pr) then 1 else 0
+	if composeRow == 0 and #pr.events == 0 and not more then return U.empty("No discussion yet") end
 	return ui.list {
 		id = "discussion", grow = 1, min_h = 0, basis = 0, w_full = true, offset = s.commentsOffset,
-		measured = true, count = #pr.events + (if more then 2 else 1), height = 170, overscan = 1, ahead = 0,
+		measured = true, count = #pr.events + composeRow + (if more then 1 else 0), height = 170, overscan = 1, ahead = 0,
 		row = function(i)
-			if i == 1 then return entry(s, compose(s)) end
-			local item = pr.events[i - 1]
+			if i == composeRow then return entry(s, compose(s)) end
+			local item = pr.events[i - composeRow]
 			if not item then return entry(s, U.more(s, "discussion", "Older activity", function() s.api.discussion(pr) end)) end
 			return entry(s, U.col(U.line(), post(s, nil, item, i)))
 		end,

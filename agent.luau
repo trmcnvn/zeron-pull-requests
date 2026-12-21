@@ -93,7 +93,8 @@ end
 local function setup(s, existing)
 	local pr = s.pr
 	local focus = U.field(s, "review-prompt", defaultPrompt)
-	local mode = ui.use_state(if pr.state == "OPEN" then s.destination or "local" else "local")
+	local canReview = Github.canReview(pr)
+	local mode = ui.use_state(s.destination or "local")
 	local model, effort = ui.use_state(s.model), ui.use_state(s.effort)
 	local opened, loading = ui.use_state(false), ui.use_state(false)
 	local catalog = ui.use_state(s.catalog or {})
@@ -111,8 +112,9 @@ local function setup(s, existing)
 	local function disabled() return s.busy:get() or s.loading end
 	local spoken = Dictation.bind(focus, disabled)
 	local function launch(input)
-		local text, destination = Github.trim(input), mode:peek()
-		if s.busy:peek() or s.loading or text == "" then return end
+		local text = Github.trim(input)
+		if s.busy:peek() or s.loading or s.pr ~= pr or text == "" then return end
+		local destination = if Github.canReview(pr) then mode:peek() else "local"
 		local device = localDevice(s.zeron)
 		if not device then
 			s.message = "Zeron could not identify this device. Try again in a moment."
@@ -152,10 +154,11 @@ local function setup(s, existing)
 		w_full = true, gap = "$space.4",
 		U.row(U.title("Review with Zeron"), U.space(), U.badge(string.sub(pr.headRefOid, 1, 7))),
 		U.label(pr.title),
-		if pr.state == "OPEN" then Tabs { value = mode, options = destinations, size = "sm", look = "pill", label = "Review destination",
+		if canReview then Tabs { value = mode, options = destinations, size = "sm", look = "pill", label = "Review destination",
 			on_change = function(value) s.destination = value end }
-		else U.hint("This PR is closed. Only Zeron chat is available."),
+		else nil,
 		U.hint(function()
+			if not canReview then return "Zeron only. Findings stay in the review chat." end
 			return if mode:get() == "github" then "Zeron returns drafts here. Choose what to post on GitHub after the review."
 				else "Keep the findings in the review chat. Nothing is posted to GitHub."
 		end),
@@ -181,8 +184,9 @@ local function reportView(s, report)
 		s.agentPage, s.destination, s.preview, s.editDraft = "setup", "local", false, nil
 		s.refresh()
 	end
+	local github = report.mode == "github" and (report.status == "posted" or Github.canReview(s.pr))
 	local rows = {
-		U.row(U.title("Review with Zeron"), U.space(), U.badge(if report.mode == "github" then "GitHub review" else "Zeron only")),
+		U.row(U.title("Review with Zeron"), U.space(), U.badge(if github then "GitHub review" else "Zeron only")),
 		U.row(U.hint(`{s.ref.repo} #{s.ref.number} · {string.sub(report.head, 1, 7)}`), U.space(),
 			U.button("Open chat", function() s.zeron.open({ session = report.chat }) end, "secondary", "review-chat"),
 			U.button("New review", again, "ghost", "new-review", s.busy)),

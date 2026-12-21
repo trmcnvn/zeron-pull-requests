@@ -19,20 +19,20 @@ The sidebar restores your last view when you return from a chat. In memory, the 
 
 ## Merge a pull request
 
-Choose **Merge** beside **Review** on any open PR. Check the source commit and target branch. The method picker uses your GitHub preference when available. **Confirm merge** merges on GitHub with your GitHub CLI account. A changed head or base stops the merge. For branches that use a merge queue, follow the link to GitHub.
+**Merge** appears beside **Review** on open, non-draft PRs when your GitHub CLI account has write, maintain or admin access to the target repository. Check the source commit and target branch. The method picker uses your GitHub preference when available. **Confirm merge** merges on GitHub with your GitHub CLI account. A changed head or base stops the merge. For branches that use a merge queue, follow the link to GitHub.
 
 ## Leave comments
 
 Select **+** beside a line or drag **+** across lines in the same diff hunk. You can also click a line and Shift-click the last line.
 
-- **Comment on GitHub** sends that comment immediately.
+- **Comment on GitHub** sends that comment immediately. You can still comment on an unlocked PR with read access.
 - **Start review** or **Add to review** saves a draft in Zeron. Open **Pending** from Code or Comments to edit drafts and select a decision. With no drafts, use **Comments → Drafts** for a summary or decision.
 
-Choose **Preview review**, then **Post review on GitHub**. A changed head or base stops the post. You can read drafts for the previous diff. Drafts and viewed files use Zeron’s local plugin store.
+On an open PR with write access, choose **Preview review**, then **Post review on GitHub**. PR Review checks your access and both commits again before it posts. Without write access, use **Save draft** to keep notes in Zeron. You can read drafts for the previous diff. Drafts and viewed files use Zeron’s local plugin store.
 
 ## Review with Zeron
 
-Select **Review**. Edit the prompt, choose a destination and use the default model or open Zeron’s model picker. Send to start a chat with the PR link and both commit IDs. Add any attachments in that chat.
+Select **Review**. Edit the prompt and use the default model or open Zeron’s model picker. PR Review offers the GitHub destination only on open PRs where you have write access. Otherwise, reviews stay in Zeron. Send to start a chat with the PR link and both commit IDs. Add any attachments in that chat.
 
 - **Zeron only** keeps findings in the chat. This is the default. The selected model provider processes the review.
 - **GitHub review** returns proposed inline comments to Zeron. Open **Resume review** or use **PR Review** in the review chat. Edit, select and preview findings before posting.

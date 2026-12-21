@@ -27,7 +27,7 @@ local function header(s)
 		on_click = function() s.go("Agent") end,
 		if not s.tiny then U.icon("magic-stick", "$accent.text") else nil, "Review",
 	}
-	local merge = if pr.state == "OPEN" then Button {
+	local merge = if Github.canMerge(pr) then Button {
 		id = "merge-pr", tone = "secondary", size = "sm", label = "Merge", tooltip = "Merge pull request",
 		disabled = function() return s.busy:get() or s.loading end, on_click = s.showMerge,
 		if not s.tiny then U.icon("git-merge", "$success") else nil, "Merge",
@@ -81,6 +81,11 @@ local Body = ui.component(function(props)
 		}
 	end
 	local pr = s.pr
+	if not Github.canReview(pr) then
+		s.destination, s.preview, s.verdict = "local", false, "COMMENT"
+	elseif pr.viewerDidAuthor and s.verdict ~= "COMMENT" then
+		s.preview, s.verdict = false, "COMMENT"
+	end
 	if s.section == "Checks" and pr.checkCount == 0 then
 		s.section, s.checkId, s.checkRun = "Overview", nil, nil
 	end

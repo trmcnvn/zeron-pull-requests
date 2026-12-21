@@ -15,9 +15,19 @@ return function(s)
 	local result = ui.use_state(nil)
 	local target, request = nil, 0
 
+	local function failed(message)
+		if Github.canMerge(target) then
+			result:set({ error = message })
+		else
+			open:set(false)
+			s.message = message
+			s.refresh()
+		end
+	end
+
 	function s.showMerge()
 		local pr = s.pr
-		if not pr or pr.state ~= "OPEN" or s.loading or s.busy:peek() then return end
+		if not pr or not Github.canMerge(pr) or s.loading or s.busy:peek() then return end
 		target = pr
 		request += 1
 		local token = request
@@ -27,7 +37,7 @@ return function(s)
 			local ok, info = pcall(s.api.mergeOptions, pr)
 			if not open:peek() or token ~= request then return end
 			if not ok then
-				result:set({ error = Github.reason(info) })
+				failed(Github.reason(info))
 				return
 			end
 			local options = {}
@@ -53,9 +63,7 @@ return function(s)
 			if s.storage.sidebar then s.storage.sidebar.inboxExpiry = 0 end
 			s.section = "Overview"
 			s.zeron.toast("Pull request merged on GitHub")
-		end, function(message)
-			result:set({ error = message })
-		end)
+		end, failed)
 	end
 
 	local function details()

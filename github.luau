@@ -15,8 +15,13 @@ query Inbox($query: String!, $after: String) {
   }
 }]]
 
-local summary = [[
-number title url state changedFiles totalCommentsCount updatedAt viewerDidAuthor
+local access = [[
+state isDraft isArchived locked viewerDidAuthor
+repository { viewerPermission isArchived isLocked }
+]]
+
+local summary = access .. [[
+number title url changedFiles totalCommentsCount updatedAt
 ]]
 
 local checkSummary = [[
@@ -24,13 +29,13 @@ commits(last:1) { nodes { commit { statusCheckRollup { state contexts { totalCou
 ]]
 
 local description = [[
-body author { login } isDraft mergeable mergeStateStatus reviewDecision headRefName baseRefName
+body author { login } mergeable mergeStateStatus reviewDecision headRefName baseRefName
 ]]
 
-local mergeInfo = [[
-state isDraft headRefName baseRefName mergeable mergeStateStatus reviewDecision
+local mergeInfo = access .. [[
+headRefName baseRefName mergeable mergeStateStatus reviewDecision
 isInMergeQueue isMergeQueueEnabled canBeRebased
-repository { viewerPermission viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }
+repository { viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }
 ]]
 
 local paths = [[
@@ -111,6 +116,29 @@ end
 function M.rollup(pr: any): any
 	local first = pr.commits and pr.commits.nodes[1]
 	return first and first.commit.statusCheckRollup
+end
+
+local function permission(pr)
+	local repo = pr.repository
+	if not repo or repo.isArchived or repo.isLocked or pr.isArchived then return nil end
+	return repo.viewerPermission
+end
+
+local function writer(role)
+	return role == "WRITE" or role == "MAINTAIN" or role == "ADMIN"
+end
+
+function M.canMerge(pr)
+	return pr.state == "OPEN" and pr.isDraft == false and writer(permission(pr))
+end
+
+function M.canReview(pr)
+	return pr.state == "OPEN" and writer(permission(pr))
+end
+
+function M.canComment(pr)
+	local role = permission(pr)
+	return writer(role) or (not pr.locked and (role == "READ" or role == "TRIAGE" or role == "MODERATE"))
 end
 
 function M.status(check: any): string
@@ -223,6 +251,10 @@ function M.new(zeron: any): any
 		if not data then error("Pull request unavailable. Check the URL and your GitHub access.", 0) end
 		if pr and (pr.headRefOid ~= data.headRefOid or pr.baseRefOid ~= data.baseRefOid) then
 			error("The diff changed. Refresh the pull request to continue.", 0)
+		end
+		if pr and data.repository then
+			pr.repository, pr.isArchived, pr.locked = data.repository, data.isArchived, data.locked
+			pr.state, pr.isDraft, pr.viewerDidAuthor = data.state, data.isDraft, data.viewerDidAuthor
 		end
 		return data
 	end
@@ -441,9 +473,7 @@ function M.new(zeron: any): any
 		local repo = current.repository
 		if current.state ~= "OPEN" then error("This pull request is no longer open.", 0) end
 		if current.isDraft then error("Mark this pull request ready for review before merging.", 0) end
-		if repo.viewerPermission == "READ" or repo.viewerPermission == "TRIAGE" then
-			error("You need write access to merge this pull request.", 0)
-		end
+		if not M.canMerge(current) then error("You cannot merge this pull request with the current GitHub account.", 0) end
 		if current.isInMergeQueue then error("This pull request is already in the merge queue.", 0) end
 		if current.isMergeQueueEnabled then error("Use the merge queue on GitHub for this branch.", 0) end
 		local status = current.mergeStateStatus
@@ -481,11 +511,17 @@ function M.new(zeron: any): any
 		clearInbox()
 	end
 
-	local function verified(pr)
+	local function verified(pr, event)
 		local path = `repos/{pr.ref.repo}/pulls/{pr.number}`
-		local current = read(pr.ref, "Verify", "state", pr)
+		local current = read(pr.ref, "Verify", access, pr)
 		if current.state ~= "OPEN" then
 			error("The pull request changed. Refresh and check the current diff before posting.", 0)
+		end
+		if event then
+			if not M.canReview(current) then error("GitHub review is unavailable. Your drafts are still in Zeron.", 0) end
+			if current.viewerDidAuthor and event ~= "COMMENT" then error("You can only comment on your own pull request.", 0) end
+		elseif not M.canComment(current) then
+			error("You cannot comment on this pull request with the current GitHub account.", 0)
 		end
 		return path
 	end
@@ -498,7 +534,7 @@ function M.new(zeron: any): any
 	end
 
 	function api.review(pr: any, event: string, text: string, comments: {any})
-		local path = verified(pr)
+		local path = verified(pr, event)
 		local data = { commit_id = pr.headRefOid, event = event }
 		if text ~= "" then data.body = text end
 		if #comments > 0 then data.comments = comments end
