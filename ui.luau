@@ -1,0 +1,180 @@
+local Badge = require("@ds/badge")
+local Button = require("@ds/button")
+local Icon = require("@ds/icon")
+local IconButton = require("@ds/icon_button").IconButton
+local ListRow = require("@ds/list_row").ListRow
+local Markdown = require("@ds/markdown")
+local People = require("@ds/people")
+local Text = require("@ds/text")
+local TextArea = require("@ds/text_area")
+local Progress = require("@ds/progress")
+local Git = require("@ds/git")
+local Github = require("./github")
+
+local U = {}
+
+function U.space()
+	return ui.div { grow = 1, min_w = 0 }
+end
+
+function U.row(...)
+	return ui.row { w_full = true, gap = "$space.2", items = "center", flex_wrap = true, shrink = 0, ... }
+end
+
+function U.col(...)
+	return ui.column { w_full = true, gap = "$space.3", shrink = 0, ... }
+end
+
+function U.card(...)
+	return ui.column {
+		w_full = true, shrink = 0, p = "$space.4", gap = "$space.3",
+		rounded = "$radius.lg", bg = "$surface.raised", border = 1, border_color = "$border.subtle", ...,
+	}
+end
+
+function U.scroll(body, id, offset)
+	return ui.scroll {
+		id = id, grow = 1, basis = 0, min_h = 0, w_full = true,
+		offset = offset, body,
+	}
+end
+
+function U.pad(child, small)
+	return ui.column {
+		w_full = true, shrink = 0, gap = "$space.4",
+		p = if small then "$space.3" else "$space.5",
+		child,
+	}
+end
+
+function U.title(title)
+	return Text { title, style = "heading", wrap = true, shrink = 1, min_w = 0 }
+end
+
+function U.label(title)
+	return Text { title, weight = "$font.weight.medium", wrap = true, shrink = 1, min_w = 0 }
+end
+
+function U.hint(text, tone)
+	return Text { text, tone = tone or "secondary", style = "caption", wrap = true, shrink = 1, min_w = 0 }
+end
+
+function U.mono(text, tone)
+	return Text { text, style = "mono", tone = tone or "secondary", wrap = true, shrink = 1, min_w = 0 }
+end
+
+function U.ell(text, strong)
+	return Text {
+		text, style = if strong then "body" else "caption", tone = if strong then "primary" else "secondary",
+		weight = if strong then "$font.weight.medium" else nil, truncate = true, min_w = 0, grow = 1, basis = 0,
+	}
+end
+
+function U.badge(label, tone, icon)
+	return Badge.Badge { label, tone = tone or "neutral", icon = icon, size = "md" }
+end
+
+function U.icon(name, color)
+	return Icon { name = name, size = 15, color = color or "$text.secondary" }
+end
+
+function U.button(title, action, tone, id, disabled)
+	return Button {
+		title, id = id, size = "sm", tone = tone or "secondary",
+		disabled = disabled, on_click = action,
+	}
+end
+
+function U.action(icon, label, action, id, disabled)
+	return IconButton { id = id, label = label, icon = icon, size = "sm", on_click = action, disabled = disabled }
+end
+
+function U.item(id, label, active, open, content)
+	return ListRow {
+		id = id, label = label, selected = function() return active end, on_click = open,
+		ui.column { w_full = true, px = "$space.3", py = "$space.2", content },
+	}
+end
+
+function U.stat(data)
+	return Badge.DiffStat { added = data.additions or 0, removed = data.deletions or 0 }
+end
+
+function U.author(author)
+	return if author then author.login or "Ghost" else "Ghost"
+end
+
+function U.person(author)
+	local user = U.author(author)
+	return People.Person { id = user, name = user, size = 20 }
+end
+
+function U.date(iso)
+	local y, m, d, h, min, sec = string.match(iso or "", "^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+	if not y then return nil end
+	return os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = tonumber(h), min = tonumber(min), sec = tonumber(sec) })
+end
+
+function U.age(iso)
+	local time = U.date(iso)
+	if not time then return "" end
+	local seconds = math.max(0, os.time(os.date("!*t")) - time)
+	if seconds < 60 then return "Just now" end
+	if seconds < 3600 then return `{math.floor(seconds / 60)}m ago` end
+	if seconds < 86400 then return `{math.floor(seconds / 3600)}h ago` end
+	if seconds < 86400 * 30 then return `{math.floor(seconds / 86400)}d ago` end
+	return string.sub(iso, 1, 10)
+end
+
+function U.md(text)
+	return Markdown { text = text, breaks = true, small = true, image = function() return nil end }
+end
+
+function U.empty(title, detail, action)
+	return ui.column {
+		w_full = true, p = "$space.6", gap = "$space.3", items = "center",
+		U.label(title), if detail then U.hint(detail) else nil, action,
+	}
+end
+
+function U.loading(label)
+	return ui.row {
+		w_full = true, p = "$space.6", gap = "$space.2", items = "center", justify = "center",
+		Progress.ProgressRing { size = 16, tone = "neutral", label = label }, U.hint(label),
+	}
+end
+
+function U.line()
+	return Git.rule()
+end
+
+function U.post(comment)
+	return U.col(
+		U.row(U.person(comment.author), U.hint(U.age(comment.createdAt or comment.submittedAt), "tertiary")),
+		U.md(comment.body or "")
+	)
+end
+
+function U.checkBadge(check)
+	local status = Github.status(check)
+	local tones = { failed = "danger", passed = "success", running = "warning", skipped = "neutral" }
+	local icons = { failed = "close-circle", passed = "check-circle", running = "clock-circle", skipped = "minus" }
+	local title = string.upper(string.sub(status, 1, 1)) .. string.sub(status, 2)
+	return U.badge(title, tones[status], icons[status])
+end
+
+function U.field(s, key, initial)
+	local buffers = s.buffers
+	local field = ui.use_state(buffers[key] or initial or "")
+	ui.effect(function() buffers[key] = field:get() end)
+	return field
+end
+
+function U.note(state, label, rows)
+	return TextArea {
+		name = label, value = state, placeholder = label, rows = rows or 3,
+		max_rows = math.max(rows or 3, 12), size = "sm", w_full = true, dictation = false,
+	}
+end
+
+return U

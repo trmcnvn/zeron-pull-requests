@@ -1,0 +1,240 @@
+local Github = require("./github")
+local Git = require("@ds/git")
+
+local M = {}
+
+function M.new(zeron, api, storage, props)
+	local s = {
+		zeron = zeron, api = api, storage = storage, tab = props.tab,
+		tick = ui.use_state(0), width = ui.use_state(0),
+		search = ui.use_state(""), filter = ui.use_state("review-requested:@me"),
+		inbox = {}, history = {}, busy = ui.use_state(false), buffers = {},
+		section = "Overview", split = false, filterThreads = "All", checkScope = "All",
+	}
+	local request = 0
+	local active = true
+	ui.on_cleanup(function() active = false end)
+
+	function s.refresh()
+		if active then s.tick:set(s.tick:peek() + 1) end
+	end
+
+	function s.go(section)
+		if section ~= "Code" and s.drawer and s.drawer.draft then s.drawer = nil end
+		s.section = section
+		s.preview = false
+		s.editDraft = nil
+		s.refresh()
+	end
+
+	function s.loadInbox(more)
+		request += 1
+		local token, filter = request, s.filter:peek()
+		s.inboxError = nil
+		s.inboxBusy = true
+		local after = if more then s.cursor else nil
+		if not more then s.inbox, s.cursor, s.total = {}, nil, nil end
+		s.refresh()
+		ui.task(function()
+			local ok, data = pcall(api.inbox, filter, after)
+			if not active or request ~= token then return end
+			s.inboxBusy = false
+			if ok then
+				local known = {}
+				for _, pr in s.inbox do known[pr.url] = true end
+				for _, pr in data.items do
+					if pr.url and not known[pr.url] then table.insert(s.inbox, pr) end
+				end
+				s.cursor, s.total = data.cursor, data.total
+			else
+				s.inboxError = Github.reason(data)
+			end
+			s.refresh()
+		end)
+	end
+
+	function s.back()
+		request += 1
+		s.ref, s.pr, s.message, s.loading = nil, nil, nil, false
+		if #s.inbox == 0 or s.inboxBusy then s.loadInbox(false) else s.refresh() end
+	end
+
+	function s.openThreads()
+		local count = 0
+		for _, t in s.pr.threads do
+			if not t.isResolved then count += 1 end
+		end
+		return count
+	end
+
+	function s.fileFor(path)
+		for index, file in s.files do
+			if file.filename == path then return index end
+		end
+		return nil
+	end
+
+	function s.lines(file)
+		if not file then return {} end
+		if not file.lines then
+			file.lines = if file.patch and file.patch ~= "" then Git.parse(file.patch) else {}
+		end
+		return file.lines
+	end
+
+	function s.anchor(file, line, side)
+		for i, l in s.lines(file) do
+			if line and ((side == "LEFT" and l.old == line) or (side ~= "LEFT" and l.new == line)) then return i end
+		end
+		return nil
+	end
+
+	function s.jump(path, line, side, drawer)
+		local n = s.fileFor(path)
+		if not n then
+			zeron.toast("This file is outside the loaded diff.")
+			return
+		end
+		s.diffOffset:set(0)
+		s.file, s.line, s.side, s.drawer = n, line, side or "RIGHT", drawer
+		s.chunk = math.floor(((s.anchor(s.files[n], line, side) or 1) - 1) / 160)
+		s.go("Code")
+	end
+
+	function s.discuss(t)
+		s.thread, s.filterThreads = t.id, "All"
+		s.go("Comments")
+	end
+
+	function s.checkAt(i)
+		s.check, s.checkScope = i, "All"
+		s.go("Checks")
+	end
+
+	function s.saveDrafts()
+		storage.drafts(s.ref.url):set({ head = s.pr.headRefOid, entries = s.drafts, summary = s.summary:peek(), older = s.older })
+	end
+
+	s.diffOffset = ui.use_state(0)
+	s.fileOffset = ui.use_state(0)
+	s.summary = ui.use_state("")
+	local function readDrafts(pr)
+		local saved = storage.drafts(s.ref.url):peek()
+		s.drafts, s.older = {}, saved and saved.older
+		if saved and saved.head == pr.headRefOid then
+			for _, entry in saved.entries or {} do table.insert(s.drafts, table.clone(entry)) end
+			s.summary:set(saved.summary or "")
+		elseif saved and (#(saved.entries or {}) > 0 or (saved.summary or "") ~= "") then
+			s.older = { head = saved.head, entries = saved.entries, summary = saved.summary }
+		end
+		local seen = storage.viewed(s.ref.url):peek()
+		s.viewed = if seen and seen.head == pr.headRefOid then table.clone(seen.files or {}) else {}
+	end
+
+	local function deepLink(ref)
+		local suffix = ref.suffix or ""
+		if string.match(suffix, "^/files") then s.section = "Code" end
+		if string.match(suffix, "^/checks") or string.find(suffix, "check_run_id=", 1, true) then
+			s.section = "Checks"
+			local id = tonumber(string.match(suffix, "check_run_id=(%d+)"))
+			for i, check in s.pr.checks do
+				if id and check.databaseId == id then s.check = i end
+			end
+		end
+		local comment = string.match(suffix, "#discussion_r(%d+)")
+		if comment then
+			for _, t in s.pr.threads do
+				for _, item in t.comments.nodes do
+					if string.match(item.url or "", "#discussion_r(%d+)$") == comment then
+						s.section, s.thread = "Comments", t.id
+						return
+					end
+				end
+			end
+			s.section = "Comments"
+		elseif string.match(suffix, "#issuecomment%-") or string.match(suffix, "#pullrequestreview%-") then
+			s.section, s.thread = "Comments", "general"
+		end
+	end
+
+	function s.open(ref, reload, review)
+		if not ref then
+			s.inboxError = "Enter a GitHub pull request URL or owner/repository#number."
+			s.refresh()
+			return
+		end
+		request += 1
+		local token = request
+		if not reload then
+			s.pr, s.files, s.thread, s.drawer, s.line, s.side = nil, {}, nil, nil, nil, nil
+			s.section, s.file, s.chunk, s.check = "Overview", 1, 0, 1
+			s.filterThreads, s.checkScope, s.verdict = "All", "All", "COMMENT"
+			s.preview, s.editDraft, s.agentPage, s.destination = false, nil, nil, "local"
+			s.buffers = s.history[ref.url] or {}
+			s.history[ref.url] = s.buffers
+			s.summary:set("")
+			s.fileOffset:set(0)
+			s.diffOffset:set(0)
+		end
+		s.ref, s.loading, s.message, s.fileError = ref, true, nil, nil
+		s.refresh()
+		ui.task(function()
+			local ok, pr = pcall(api.pull, ref)
+			if not active or token ~= request then return end
+			if not ok then
+				s.loading, s.message = false, Github.reason(pr)
+				s.refresh()
+				return
+			end
+			local hasFiles, result = pcall(api.files, ref)
+			if not active or token ~= request then return end
+			local changed = s.pr and s.pr.headRefOid ~= pr.headRefOid
+			local previous = s.files[s.file]
+			s.pr, s.loading, s.jobs = pr, false, {}
+			s.files = if hasFiles then result else {}
+			if not hasFiles then s.fileError = Github.reason(result) end
+			if not reload or changed then
+				s.summary:set("")
+				readDrafts(pr)
+				if changed then
+					s.section, s.line, s.drawer, s.chunk, s.preview = "Overview", nil, nil, 0, false
+					s.verdict, s.agentPage, s.buffers = "COMMENT", nil, {}
+					s.history[ref.url] = s.buffers
+					s.message = "New commits arrived. Review the current diff before posting."
+				end
+			end
+			if previous then s.file = s.fileFor(previous.filename) or 1 end
+			if review then s.section = "Agent" elseif not reload then deepLink(ref) end
+			s.refresh()
+		end)
+	end
+
+	function s.write(action, onSuccess)
+		if s.busy:peek() or not s.pr or s.loading then return end
+		local pr = s.pr
+		s.busy:set(true)
+		s.message = nil
+		ui.task(function()
+			local ok, value = pcall(action)
+			if not active then return end
+			s.busy:set(false)
+			if s.pr ~= pr then return end
+			if ok then
+				onSuccess(value)
+				s.open(pr.ref, true)
+			else
+				s.message = Github.reason(value)
+				s.refresh()
+			end
+		end)
+	end
+
+	function s.start()
+		local ref = props.tab and props.tab.data and props.tab.data.url
+		if ref then s.open(Github.parse(ref), false, props.tab.data.review) else s.loadInbox(false) end
+	end
+
+	return s
+end
+
+return M
