@@ -36,7 +36,7 @@ local function header(s)
 	local options = {
 		{ value = "Overview", label = "Overview" },
 		{ value = "Code", label = "Code", count = if not s.tiny then pr.changedFiles else nil },
-		{ value = "Comments", label = "Comments", count = if not s.tiny then pr.threadCount else nil },
+		{ value = "Comments", label = "Comments", count = if not s.tiny then pr.totalCommentsCount else nil },
 	}
 	if pr.checkCount > 0 then
 		table.insert(options, { value = "Checks", label = "Checks", count = if count > 0 then count else nil })

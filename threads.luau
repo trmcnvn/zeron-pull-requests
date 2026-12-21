@@ -51,14 +51,37 @@ end
 
 local decisions = { APPROVED = "Approved", CHANGES_REQUESTED = "Changes requested", DISMISSED = "Dismissed", COMMENTED = "Reviewed" }
 
+local function commentBody(text)
+	local body = U.visible(text)
+	if not string.match(body, "^%s*<") then return body end
+	local lower = string.lower(body)
+	local start = string.match(lower, "^%s*<details%f[%s>][^>]*>%s*()")
+	local first, last, rest = string.match(lower, "^%s*<summary%f[%s>][^>]*>().-()</summary%s*>()", start or 1)
+	if not start and not first then return body end
+	local finish = start and string.find(lower, "</details%s*>%s*$")
+	local content = Github.trim(string.sub(body, rest or start, if finish then finish - 1 else -1))
+	if not first then return content end
+	local summary = string.sub(body, first, last - 1)
+	summary = string.gsub(summary, "</?(%a+)%f[%s/>][^>]*>", function(tag)
+		local name = string.lower(tag)
+		if name == "strong" or name == "b" then return "**" end
+		if name == "em" or name == "i" then return "*" end
+		if name == "code" then return "`" end
+		return if name == "br" then " " else ""
+	end)
+	summary = string.gsub(Github.trim(summary), "%s+", " ")
+	if summary == "" then return content end
+	return if content == "" then summary else summary .. "\n\n" .. content
+end
+
 local function post(s, thread, item, i)
 	local name = U.author(item.author)
-	local body = U.visible(item.body)
+	local body = commentBody(item.body)
 	local to = item.replyTo and U.author(item.replyTo.author)
 	local function quote()
 		local id = if thread then thread.id else "general"
 		local key = "reply-" .. id
-		local excerpt = string.match(body, "^[^\r\n]+") or ""
+		local excerpt = string.match(body, "^%s*([^\r\n]+)") or ""
 		if #excerpt > 0 then
 			local text = s.buffers[key] or ""
 			s.buffers[key] = text .. (if text ~= "" then "\n\n" else "") .. "> " .. excerpt .. "\n\n"

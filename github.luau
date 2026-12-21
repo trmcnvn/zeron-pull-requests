@@ -14,7 +14,7 @@ query Inbox($query: String!, $after: String) {
 }]]
 
 local summary = [[
-number title url state changedFiles updatedAt viewerDidAuthor
+number title url state changedFiles totalCommentsCount updatedAt viewerDidAuthor
 ]]
 
 local checkSummary = [[
