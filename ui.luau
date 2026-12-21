@@ -153,6 +153,7 @@ function U.wait(s, key, label, load)
 	if type(errorText) == "string" then
 		return U.empty("Could not load data", errorText, U.button("Retry", function()
 			s.requests[key] = nil
+			s.request(key, load)
 			s.refresh()
 		end, "secondary", "retry-" .. key))
 	end
@@ -219,6 +220,19 @@ function U.field(s, key, initial)
 	local field = ui.use_state(buffers[key] or initial or "")
 	ui.effect(function() buffers[key] = field:get() end)
 	return field
+end
+
+function U.showEditor()
+	local pending = true
+	return function(_, el)
+		if not pending then return end
+		pending = false
+		ui.after(0, function()
+			if not el.mounted then return end
+			el:focus({ scroll = false })
+			el:scroll_into_view({ block = "center", animate = false })
+		end)
+	end
 end
 
 function U.note(state, label, rows)

@@ -132,17 +132,18 @@ end
 
 local function detail(s, check)
 	local pr, id = s.pr, jobId(check)
-	local cache = pr.jobs[check.id]
+	local key = id or check.id
+	local cache = pr.jobs[key]
 	if not cache then
 		cache = { logs = {}, notes = {}, notePage = 0 }
-		pr.jobs[check.id] = cache
+		pr.jobs[key] = cache
 	end
 	local url = check.detailsUrl or check.targetUrl or check.url
 	local count = check.annotations and check.annotations.totalCount or 0
-	local key = "annotations-" .. check.id
-	local showNotes = s.expandedSteps[key] or (not id and count > 0)
+	local notesKey = "annotations-" .. check.id
+	local showNotes = count > 0 and (s.expandedSteps[notesKey] or not id)
 	local function toggle()
-		s.expandedSteps[key] = not showNotes
+		s.expandedSteps[notesKey] = not showNotes
 		s.refresh()
 	end
 	local function body()

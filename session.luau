@@ -31,7 +31,7 @@ function M.new(zeron, api, storage, props)
 		}
 		if s.pr then
 			page.head, page.base = s.pr.headRefOid, s.pr.baseRefOid
-			page.check = s.pr.checks[s.check] and s.pr.checks[s.check].id or s.checkId
+			page.check = s.checkId
 			page.path = s.files[s.file] and s.files[s.file].filename
 			page.folders, page.filterFiles = s.folders:peek(), s.filterFiles:peek()
 			for _, key in remembered do page[key] = s[key] end
@@ -86,11 +86,13 @@ function M.new(zeron, api, storage, props)
 	function s.back()
 		request += 1
 		s.ref, s.pr, s.message, s.loading = nil, nil, nil, false
-		if not s.inboxExpiry or s.inboxExpiry <= os.time() or s.inboxBusy then s.loadInbox(false) else s.refresh() end
+		if not s.inboxExpiry or s.inboxBusy then s.loadInbox(false)
+		elseif s.inboxExpiry <= os.time() then s.loadInbox(false, true)
+		else s.refresh() end
 	end
 
 	function s.request(key, load)
-		if s.requests[key] then return end
+		if s.loading or s.requests[key] then return end
 		local pr, requests = s.pr, s.requests
 		requests[key] = true
 		ui.task(function()
@@ -231,26 +233,28 @@ function M.new(zeron, api, storage, props)
 			s.preview, s.editDraft, s.agentPage, s.destination = false, nil, nil, "local"
 			s.summary:set("")
 			for _, key in offsets do s[key]:set(0) end
+			if page and page.head then s.section, s.thread = page.section, page.thread
+			elseif review then s.section = "Agent"
+			else deepLink(ref) end
 		end
 		s.ref, s.loading, s.message = ref, true, nil
-		s.refresh()
-		ui.task(function()
-			local overview = if page then page.section == "Overview" elseif reload then s.section == "Overview" else not review and (ref.suffix or "") == ""
-			local ok, pr = pcall(api.pull, ref, reload, overview)
-			if not active or token ~= request then return end
-			if not ok then
-				s.loading, s.message = false, Github.reason(pr)
-				s.refresh()
-				return
-			end
-			local changed = (s.pr and (s.pr.headRefOid ~= pr.headRefOid or s.pr.baseRefOid ~= pr.baseRefOid))
+		local function show(pr, refreshing)
+			local previous = s.pr
+			local changed = (previous and (previous.headRefOid ~= pr.headRefOid or previous.baseRefOid ~= pr.baseRefOid))
 				or (page and page.head and (page.head ~= pr.headRefOid or page.base ~= pr.baseRefOid))
-			local selected = s.pr and s.pr.checks[s.check]
-			s.checkId = if selected then selected.id else page and page.check
-			s.pr, s.loading, s.requests = pr, false, {}
+			if not previous then s.checkId = page and page.check end
+			if previous and not changed then
+				if previous.index ~= pr.index and s.files[s.file] then s.target = s.files[s.file].filename end
+				for id, cache in previous.jobs do
+					if cache.job and cache.job.status == "completed" and not pr.jobs[id] then
+						pr.jobs[id] = { job = cache.job, logs = cache.logs, notes = {}, notePage = 0 }
+					end
+				end
+			end
+			s.pr, s.loading, s.requests = pr, refreshing, {}
 			s.files, s.pendingThreads = pr.index.files, {}
-			if not reload or changed then
-				s.target, s.invalid, s.replyTo = nil, {}, {}
+			if not previous or changed then
+				s.target, s.invalid, s.replyTo, s.revealReply = nil, {}, {}, nil
 				local revision = ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid
 				s.buffers = s.history[revision] or {}
 				s.history[revision] = s.buffers
@@ -265,35 +269,60 @@ function M.new(zeron, api, storage, props)
 					s.message = "The diff changed. Review the latest changes before posting."
 				end
 			end
-			if page and page.head and not changed then
+			if not previous and page and page.head and not changed then
 				for _, key in remembered do s[key] = page[key] end
 				s.folders:set(page.folders or {})
 				s.filterFiles:set(page.filterFiles or "")
 				s.revealFile = false
 				s.target = s.target or (page.path and not s.fileFor(page.path) and page.path or nil)
 				for _, key in offsets do s[key]:set(page[key]) end
-			elseif review then s.section = "Agent"
-			elseif not reload and not changed then deepLink(ref) end
+			end
 			s.refresh()
+		end
+		local cached = not reload and api.cached(ref.url)
+		if cached then
+			show(cached, cached.expires <= os.time())
+			if not s.loading then return end
+		else
+			s.refresh()
+		end
+		ui.task(function()
+			local section = if s.section == "Comments" and s.thread == "general" then "Discussion" else s.section
+			local ok, pr = pcall(api.pull, ref, reload, section, #s.files == 0)
+			if not active or token ~= request then return end
+			if ok then
+				show(pr, false)
+			else
+				s.loading, s.message = false, Github.reason(pr)
+				s.refresh()
+			end
 		end)
 	end
 
 	function s.write(action, onSuccess)
 		if s.busy:peek() or not s.pr or s.loading then return end
 		local pr = s.pr
+		if pr.posting then
+			zeron.toast("A GitHub update is already in progress.")
+			return
+		end
+		pr.posting = true
 		s.busy:set(true)
 		s.message = nil
 		ui.task(function()
 			local ok, value = pcall(action)
-			if not active then return end
+			pr.posting = nil
 			s.busy:set(false)
 			if s.pr ~= pr then return end
 			if ok then
+				pr.expires = 0
 				onSuccess(value)
-				s.open(pr.ref, true)
-			else
+				if active then s.open(pr.ref, true) end
+			elseif active then
 				s.message = Github.reason(value)
 				s.refresh()
+			else
+				zeron.toast(Github.reason(value))
 			end
 		end)
 	end

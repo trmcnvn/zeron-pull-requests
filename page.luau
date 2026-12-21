@@ -3,6 +3,7 @@ local Github = require("./github")
 local Tabs = require("@ds/tabs")
 local Select = require("@ds/select")
 local Button = require("@ds/button")
+local Status = require("@ds/status")
 local U = require("./ui")
 local Inbox = require("./inbox")
 local Details = {
@@ -52,7 +53,9 @@ local function header(s)
 			else Tabs { value = nav, options = options, label = "Pull request", size = "sm", on_change = go, rule = false },
 			U.space(),
 			if not s.narrow then U.hint(`{string.sub(pr.headRefOid, 1, 7)} · {U.age(pr.updatedAt)}`, "tertiary") else nil,
-			U.action("refresh", "Refresh pull request", function() s.open(pr.ref, true) end, "refresh-pr", function() return s.busy:get() or s.loading end),
+			if s.loading then ui.div { role = "status", label = "Refreshing pull request", w = ui.theme.get("zeron.icon_button.sm"), items = "center", justify = "center",
+				Status.Spinner { size = 16, ink = "$accent" } }
+			else U.action("refresh", "Refresh pull request", function() s.open(pr.ref, true) end, "refresh-pr", s.busy),
 			U.action("arrow-up-right", "Open on GitHub", function() s.zeron.open_url(pr.url) end, "open-github"),
 		},
 	}
@@ -82,7 +85,6 @@ local Body = ui.component(function(props)
 	return ui.column {
 		id = "review-view", w_full = true, h_full = true, min_h = 0,
 		header(s), U.line(),
-		if s.loading then U.loading("Refreshing pull request") else nil,
 		if s.message then U.pad(U.hint(s.message, "danger"), true) else nil,
 		contents(),
 	}

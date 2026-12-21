@@ -6,10 +6,13 @@ local U = require("./ui")
 
 local M = {}
 
+local function range(start, line)
+	return if start and start ~= line then `{start}–{line}` else tostring(line)
+end
+
 function M.location(t)
 	local line = t.line or t.originalLine
-	local start = if t.line then t.startLine else t.originalStartLine
-	local span = if start and start ~= line then `{start}–{line}` else tostring(line)
+	local span = range(if t.line then t.startLine else t.originalStartLine, line)
 	return t.path .. (if line then ":" .. span else "") .. (if t.diffSide == "LEFT" then " (old)" else "")
 end
 
@@ -33,14 +36,17 @@ local function compose(s, thread)
 			s.zeron.toast(if thread then "Reply posted on GitHub" else "Comment posted on GitHub")
 		end)
 	end
-	return U.col(
+	local show = s.revealReply == id
+	if show then s.revealReply = nil end
+	return ui.column {
+		w_full = true, gap = "$space.3", shrink = 0, on_resize = if show then U.showEditor() else nil,
 		if target then U.hint("Reply to @" .. target) else nil,
 		U.note(field, if thread then "Write a reply" else "Add a comment", 3),
 		U.row(if thread or target then U.button("Cancel", cancel, "ghost", "cancel-reply", s.busy) else nil,
 			U.space(), U.button(if thread then "Reply on GitHub" else "Comment on GitHub", send, "accent", "post-comment", function()
 				return s.busy:get() or s.loading or Github.trim(field:get()) == ""
 			end))
-	)
+	}
 end
 
 local decisions = { APPROVED = "Approved", CHANGES_REQUESTED = "Changes requested", DISMISSED = "Dismissed", COMMENTED = "Reviewed" }
@@ -57,7 +63,8 @@ local function post(s, thread, item, i)
 			local text = s.buffers[key] or ""
 			s.buffers[key] = text .. (if text ~= "" then "\n\n" else "") .. "> " .. excerpt .. "\n\n"
 		end
-		s.replyTo[id] = name
+		s.replyTo[id], s.revealReply = name, id
+		if not thread then s.commentsOffset:set(0) end
 		s.refresh()
 	end
 	local view = U.col(
@@ -77,28 +84,39 @@ end
 
 local function context(t)
 	if not t.diffHunk or t.diffHunk == "" then return nil end
-	local lines = Git.parse(t.diffHunk)
-	local runs = Git.highlight(lines, t.path) or {}
-	local rows = {}
-	for i = math.max(1, #lines - 4), #lines do
-		local line = lines[i]
-		if line.kind ~= "hunk" then table.insert(rows, Git.DiffLine { line = line, narrow = true, wrap = true, runs = runs[i] }) end
+	if not t.context then
+		local lines = Git.parse(t.diffHunk)
+		local runs = Git.highlight(lines, t.path) or {}
+		t.context = {}
+		local last = t.originalLine or t.line
+		local start = t.originalStartLine or last
+		for i = math.max(1, #lines - 4), #lines do
+			local line = lines[i]
+			if line.kind == "hunk" then continue end
+			local n = if t.diffSide == "LEFT" then line.old else line.new
+			local selected = n and last and n >= start and n <= last
+			table.insert(t.context, { line = line, narrow = true, wrap = true, runs = runs[i],
+				mark = if selected then function() return "lit" end else nil })
+		end
 	end
+	local rows = {}
+	for _, row in t.context do table.insert(rows, Git.DiffLine(row)) end
 	return ui.column { w_full = true, rounded = "$radius.md", overflow = "hidden", bg = "$surface.raised", table.unpack(rows) }
 end
 
 local function loading(s, t)
 	local queue, pr = s.pendingThreads, s.pr
 	queue[t.id] = t
+	ui.on_cleanup(function() queue[t.id] = nil end)
 	return U.wait(s, "conversations", "Reading conversation", function()
 		ui.sleep(20):await()
 		if s.pr ~= pr then return end
 		local targets = {}
 		for id, thread in queue do
-			if not thread.loaded then table.insert(targets, thread) end
+			if not thread.loaded or (s.section == "Comments" and thread.diffHunk == nil) then table.insert(targets, thread) end
 			queue[id] = nil
 		end
-		if #targets > 0 then s.api.conversations(targets) end
+		if #targets > 0 then s.api.conversations(targets, nil, s.section == "Code") end
 	end)
 end
 
@@ -110,12 +128,12 @@ function M.discussion(s, t, compact)
 		end)
 	end
 	local function reply()
-		s.replyTo[t.id] = U.author(t.first.author)
+		s.replyTo[t.id], s.revealReply = U.author(t.first.author), t.id
 		s.refresh()
 	end
 	local canResolve = if t.isResolved then t.viewerCanUnresolve else t.viewerCanResolve
 	local rows = {}
-	if not compact then table.insert(rows, context(t)) end
+	if not compact then table.insert(rows, if t.diffHunk == nil then loading(s, t) else context(t)) end
 	for i, item in t.comments.nodes do table.insert(rows, post(s, t, item, i)) end
 	if t.more then
 		table.insert(rows, U.more(s, "replies-" .. t.id, "Show more replies", function() s.api.conversations({ t }, t.more) end))
@@ -151,7 +169,10 @@ local function thread(s, t)
 					U.badge(if t.isResolved then "Resolved" else "Open", if t.isResolved then "success" else "warning"),
 					if t.isOutdated then U.badge("Outdated") else nil,
 					if folded then U.hint(U.author(t.first.author)) else nil,
-					U.hint(`{t.comments.totalCount} {if t.comments.totalCount == 1 then "comment" else "comments"}`)
+					U.hint(`{t.comments.totalCount} {if t.comments.totalCount == 1 then "comment" else "comments"}`),
+					if t.line and t.originalLine and (t.line ~= t.originalLine or t.startLine ~= t.originalStartLine) then
+						U.hint((if t.originalStartLine then "Originally on lines " else "Originally on line ") .. range(t.originalStartLine, t.originalLine))
+					else nil
 				)
 			},
 			if not s.narrow then U.button(if t.isOutdated then "Current file" else "Show in code", jump, "ghost", "code-" .. t.id)
@@ -184,6 +205,7 @@ end
 
 local function conversations(s)
 	local pr = s.pr
+	if not pr.threadsReady and s.requests.paths == true then return U.loading("Reading conversations") end
 	if not pr.threadsReady then return U.wait(s, "anchors", "Reading conversations", function() s.api.threads(pr) end) end
 	local visible, at = {}, nil
 	for _, t in pr.threads do

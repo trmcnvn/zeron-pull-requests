@@ -55,7 +55,7 @@ local function toolbar(s, file, showTree, split)
 			local n = s.file + 1
 			s.request("paths", function()
 				s.api.paths(pr)
-				if s.pr == pr and s.file + 1 == n and s.files[n] then s.jump(s.files[n].filename) end
+				if s.pr == pr and s.section == "Code" and s.file + 1 == n and s.files[n] then s.jump(s.files[n].filename) end
 			end)
 		end
 	end
@@ -131,7 +131,8 @@ local function diff(s, file, split)
 			U.button("Open changes on GitHub", function() s.zeron.open_url(s.pr.url .. "/files") end))
 	end
 	local runs = Git.highlight(lines, file.filename) or {}
-	local pairs = if split then Git.pairs(lines) else nil
+	if split and not file.pairs then file.pairs = Git.pairs(lines) end
+	local pairs = if split then file.pairs else nil
 	local anchor = s.anchor(file, s.line, s.side)
 	local first = s.drawer and s.anchor(file, s.drawer.start_line, s.drawer.start_side) or anchor
 	local marks = {}
@@ -210,6 +211,7 @@ local function diff(s, file, split)
 			} else nil,
 		}
 	end
+	local showEditor = if s.revealLine and s.drawer and s.drawer.draft then U.showEditor() else nil
 	local function after(rows, index)
 		if not index then return end
 		for _, item in marks[index] or {} do
@@ -231,7 +233,9 @@ local function diff(s, file, split)
 		end
 		if anchor == index and s.drawer then
 			local view = editor(s, file)
-			if view then table.insert(rows, U.pad(view, true)) end
+			if view then
+				table.insert(rows, ui.column { w_full = true, p = "$space.3", on_resize = showEditor, view })
+			end
 		end
 	end
 	local function half(n, left)
@@ -255,14 +259,16 @@ local function diff(s, file, split)
 	end
 	local list = ui.ref()
 	if anchor and s.revealLine then
-		local target = anchor
+		local top, target = first, anchor
 		for i, pair in pairs or {} do
+			if pair.li == first or pair.ri == first then top = i end
 			if pair.li == anchor or pair.ri == anchor then target = i break end
 		end
+		local row = math.max(1, target - 8, math.min(top - 1, target - 3))
 		ui.after(0, function()
 			local el = list:peek()
 			if el then
-				el:scroll_to_row(math.max(1, target - 3), { align = "start" })
+				el:scroll_to_row(row, { align = "start" })
 				s.revealLine = false
 			end
 		end)
@@ -278,6 +284,9 @@ end
 return function(s)
 	local pr = s.pr
 	local index = pr.index
+	if #s.files == 0 and not index.complete then
+		return U.wait(s, "paths", "Reading changed files", function() s.api.paths(pr, not s.requests.anchors) end)
+	end
 	if not pr.threadsReady then s.request("anchors", function() s.api.threads(pr) end) end
 	if s.target and not index.byPath[s.target] and not index.complete then
 		local path = s.target
@@ -289,14 +298,13 @@ return function(s)
 		if not n then return U.empty("This file is outside the current diff.", nil, U.button("First file", function() s.file = 1 s.refresh() end)) end
 		s.file = n
 	end
-	if #s.files == 0 and not index.complete then return U.wait(s, "paths", "Reading changed files", function() s.api.paths(pr) end) end
 	local n = s.file
 	local item = s.files[n]
 	if not item then return U.empty("No changes", "This pull request has no changed files.") end
 	local file = item.detail
 	local showTree = if s.narrow then s.treeOpen == true else not s.treeHidden
 	local side = if showTree then tree(s, item) else nil
-	if showTree then s.revealFile = false end
+	if showTree and s.revealFile then ui.after(0, function() s.revealFile = false end) end
 	if s.narrow and showTree then return side end
 	local split = s.split and not s.narrow and not s.raw
 	return ui.row { w_full = true, grow = 1, basis = 0, min_h = 0,

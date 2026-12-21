@@ -15,12 +15,10 @@ query Inbox($query: String!, $after: String) {
 
 local summary = [[
 number title url state changedFiles updatedAt viewerDidAuthor
-reviewThreads { totalCount }
-comments { totalCount }
-commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
 ]]
 
 local description = [[
+commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
 body author { login } isDraft mergeable mergeStateStatus reviewDecision headRefName baseRefName
 ]]
 
@@ -30,7 +28,7 @@ files(first:100, after:$after) { pageInfo { hasNextPage endCursor } nodes { path
 
 local anchors = [[
 reviewThreads(first:100, after:$after) {
-  pageInfo { hasNextPage endCursor }
+  totalCount pageInfo { hasNextPage endCursor }
   nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isResolved isOutdated
     comments(first:1) { totalCount nodes { author { login } createdAt url } }
   }
@@ -38,22 +36,22 @@ reviewThreads(first:100, after:$after) {
 ]]
 
 local replies = [[
-query Conversations($ids:[ID!]!, $after:String) {
+query Conversations($ids:[ID!]!, $after:String, $context:Boolean!, $bodies:Boolean!) {
   nodes(ids:$ids) {
     ... on PullRequestReviewThread {
       id viewerCanResolve viewerCanUnresolve viewerCanReply
-      root: comments(first:1) { nodes { diffHunk } }
-      comments(first:12, after:$after) {
+      root: comments(first:1) @include(if:$context) { nodes { diffHunk } }
+      comments(first:12, after:$after) @include(if:$bodies) {
         totalCount pageInfo { hasNextPage endCursor }
-        nodes { id author { login } body createdAt url replyTo { id author { login } } }
+        nodes { id author { login } body createdAt url replyTo { author { login } } }
       }
     }
   }
 }]]
 
 local discussion = [[
-comments(last:10, before:$comments) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt url } }
-reviews(last:10, before:$reviews) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body submittedAt state url } }
+comments(last:10, before:$comments) @include(if:$withComments) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt url } }
+reviews(last:10, before:$reviews) @include(if:$withReviews) { pageInfo { hasPreviousPage startCursor } nodes { id author { login } body submittedAt state url } }
 ]]
 
 local checks = [[
@@ -64,7 +62,7 @@ commits(last:1) { nodes { commit { statusCheckRollup {
       ... on CheckRun {
         id databaseId name status conclusion startedAt completedAt detailsUrl url
         isRequired(pullRequestNumber:$number) annotations { totalCount }
-        checkSuite { workflowRun { databaseId workflow { name } } }
+        checkSuite { workflowRun { workflow { name } } }
       }
       ... on StatusContext { id context state description targetUrl isRequired(pullRequestNumber:$number) }
     }
@@ -136,20 +134,27 @@ end
 
 local function memoize(seconds, limit, fetch)
 	local entries = {}
-	return function(key, force, ...)
+	local function peek(key)
+		return entries[key]
+	end
+	local function get(key, force, ...)
 		local item = entries[key]
-		if item and not force and item.expires > os.time() then return item.data end
-		entries[key] = nil
+		if item then
+			if not force and item.expires > os.time() then return item end
+			item.expires = 0
+		end
 		local data = fetch(...)
 		local oldest, count = nil, 0
 		for id, other in entries do
 			count += 1
 			if not oldest or other.expires < entries[oldest].expires then oldest = id end
 		end
-		if count >= limit then entries[oldest] = nil end
-		entries[key] = { data = data, expires = os.time() + seconds }
+		if not entries[key] and count >= limit then entries[oldest] = nil end
+		data.expires = os.time() + seconds
+		entries[key] = data
 		return data
 	end
+	return get, peek
 end
 
 function M.new(zeron: any): any
@@ -192,7 +197,7 @@ function M.new(zeron: any): any
 
 	local inboxPage = memoize(300, 12, function(filter, after)
 		local result = graphql(inbox, { query = "is:pr is:open sort:updated-desc " .. filter, after = after }).search
-		return { items = result.nodes, total = result.issueCount, cursor = pageInfo(result), expires = os.time() + 300 }
+		return { items = result.nodes, total = result.issueCount, cursor = pageInfo(result) }
 	end)
 
 	function api.inbox(filter, after, force)
@@ -206,9 +211,11 @@ function M.new(zeron: any): any
 		if string.find(fields, "$after", 1, true) then
 			parameters = ", $after: String"
 			vars.after = after
-		elseif operation == "Discussion" then
-			parameters = ", $comments: String, $reviews: String"
-			vars.comments, vars.reviews = pr.moreComments, pr.moreReviews
+		elseif string.find(fields, "$comments", 1, true) then
+			parameters = ", $comments: String, $reviews: String, $withComments: Boolean!, $withReviews: Boolean!"
+			if pr then vars.comments, vars.reviews = pr.moreComments, pr.moreReviews end
+			vars.withComments = not pr or not pr.events or pr.moreComments ~= nil
+			vars.withReviews = not pr or not pr.events or pr.moreReviews ~= nil
 		end
 		local query = "query " .. operation .. "($owner:String!, $name:String!, $number:Int!" .. parameters
 			.. ") { repository(owner:$owner, name:$name) { pullRequest(number:$number) { headRefOid baseRefOid " .. fields .. " } } }"
@@ -225,28 +232,26 @@ function M.new(zeron: any): any
 		return { files = {}, byPath = {}, patches = {} }
 	end)
 
-	local pull = memoize(120, 6, function(ref, overview)
-		local pr = read(ref, "Pull", if overview then summary .. description else summary)
-		pr.ref, pr.jobs, pr.checks, pr.threads = ref, {}, {}, {}
-		pr.threadCount, pr.commentCount = pr.reviewThreads.totalCount, pr.comments.totalCount
-		pr.index = index(ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid, false)
-		pr.threadsReady = pr.threadCount == 0
-		return pr
-	end)
-
-	function api.pull(ref, force, overview)
-		return pull(ref.url, force, ref, overview)
-	end
-
 	function api.description(pr)
 		local data = read(pr.ref, "Description", description, pr)
 		for key, value in data do pr[key] = value end
 	end
 
-	function api.paths(pr)
-		local tree = pr.index
-		local cursor = tree.cursor
-		local result = read(pr.ref, "Paths", paths, pr, cursor).files
+	local function addThreads(pr, cursor, result)
+		if pr.moreThreads ~= cursor or (not cursor and pr.threadsReady) then return end
+		for _, thread in result.nodes do
+			thread.first = thread.comments.nodes[1] or {}
+			table.insert(pr.threads, thread)
+		end
+		pr.threadsReady, pr.moreThreads = true, pageInfo(result)
+		table.sort(pr.threads, function(a, b)
+			if a.isResolved ~= b.isResolved then return not a.isResolved end
+			if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
+			return (a.first.createdAt or "") > (b.first.createdAt or "")
+		end)
+	end
+
+	local function addPaths(tree, cursor, result)
 		if tree.cursor ~= cursor or tree.complete then return end
 		for _, file in result.nodes do
 			local status = if file.changeType == "DELETED" then "removed" else string.lower(file.changeType)
@@ -256,6 +261,15 @@ function M.new(zeron: any): any
 		tree.cursor = pageInfo(result)
 		tree.complete = not tree.cursor
 		tree.model = nil
+	end
+
+	function api.paths(pr, withThreads)
+		local tree = pr.index
+		local cursor = tree.cursor
+		local both = withThreads and not cursor and not pr.threadsReady
+		local data = read(pr.ref, if both then "Code" else "Paths", if both then paths .. anchors else paths, pr, cursor)
+		if data.reviewThreads then addThreads(pr, nil, data.reviewThreads) end
+		addPaths(tree, cursor, data.files)
 	end
 
 	function api.locate(pr, path)
@@ -283,48 +297,41 @@ function M.new(zeron: any): any
 	function api.threads(pr)
 		local cursor = pr.moreThreads
 		local result = read(pr.ref, "Anchors", anchors, pr, cursor).reviewThreads
-		if pr.moreThreads ~= cursor or (not cursor and pr.threadsReady) then return end
-		for _, thread in result.nodes do
-			thread.first = thread.comments.nodes[1] or {}
-			table.insert(pr.threads, thread)
-		end
-		pr.threadsReady, pr.moreThreads = true, pageInfo(result)
-		table.sort(pr.threads, function(a, b)
-			if a.isResolved ~= b.isResolved then return not a.isResolved end
-			if a.isOutdated ~= b.isOutdated then return not a.isOutdated end
-			return (a.first.createdAt or "") > (b.first.createdAt or "")
-		end)
+		addThreads(pr, cursor, result)
 	end
 
-	function api.conversations(threads, after)
+	function api.conversations(threads, after, compact)
 		local ids, byId = {}, {}
+		local bodies = after ~= nil
 		for _, t in threads do
+			if not t.loaded then bodies = true end
 			table.insert(ids, t.id)
 			byId[t.id] = t
 		end
-		local data = graphql(replies, { ids = ids, after = after })
+		local data = graphql(replies, { ids = ids, after = after, context = not compact and not after, bodies = bodies })
 		for _, node in data.nodes do
 			local t = byId[node.id]
-			if not t or (after and t.more ~= after) then continue end
+			if not t then continue end
+			byId[node.id] = nil
+			if after and t.more ~= after then continue end
 			t.viewerCanResolve, t.viewerCanUnresolve, t.viewerCanReply = node.viewerCanResolve, node.viewerCanUnresolve, node.viewerCanReply
-			t.diffHunk = (node.root.nodes[1] or {}).diffHunk
+			if node.root then t.diffHunk = (node.root.nodes[1] or {}).diffHunk or "" end
+			if not node.comments or (not after and t.loaded) then continue end
 			if after then
 				for _, c in node.comments.nodes do table.insert(t.comments.nodes, c) end
 			else
 				t.comments = node.comments
 			end
 			t.loaded, t.more = true, pageInfo(node.comments)
-			byId[node.id] = nil
 		end
 		if next(byId) then error("A conversation is unavailable. Refresh the pull request.", 0) end
 	end
 
-	function api.discussion(pr)
-		local data = read(pr.ref, "Discussion", discussion, pr)
+	local function addDiscussion(pr, data)
 		local events = pr.events or {}
 		for _, name in { "comments", "reviews" } do
 			local key = if name == "comments" then "moreComments" else "moreReviews"
-			if not pr.events or pr[key] then
+			if data[name] then
 				for _, item in data[name].nodes do
 					if name == "comments" or (item.submittedAt and (item.body ~= "" or item.state ~= "COMMENTED")) then
 						table.insert(events, item)
@@ -338,9 +345,14 @@ function M.new(zeron: any): any
 		pr.events = events
 	end
 
-	function api.checks(pr)
-		local cursor = pr.moreChecks
-		local rollup = M.rollup(read(pr.ref, "Checks", checks, pr, cursor))
+	function api.discussion(pr)
+		local comments, reviews, events = pr.moreComments, pr.moreReviews, pr.events
+		local data = read(pr.ref, "Discussion", discussion, pr)
+		if pr.events == events and pr.moreComments == comments and pr.moreReviews == reviews then addDiscussion(pr, data) end
+	end
+
+	local function addChecks(pr, cursor, data)
+		local rollup = M.rollup(data)
 		local result = rollup and rollup.contexts
 		if pr.moreChecks ~= cursor or (not cursor and pr.checksReady) then return end
 		pr.checksReady, pr.moreChecks = true, pageInfo(result)
@@ -352,6 +364,38 @@ function M.new(zeron: any): any
 			if a.isRequired ~= b.isRequired then return a.isRequired == true end
 			return (a.name or a.context) < (b.name or b.context)
 		end)
+	end
+
+	function api.checks(pr)
+		local cursor = pr.moreChecks
+		addChecks(pr, cursor, read(pr.ref, "Checks", checks, pr, cursor))
+	end
+
+	local pull, cached = memoize(120, 6, function(ref, section, needPaths)
+		local threads = section == "Code" or section == "Comments"
+		local fields = summary .. (if threads then anchors else "reviewThreads { totalCount } ")
+			.. (if section == "Discussion" then discussion else "comments { totalCount } ")
+		if section == "Overview" then fields ..= description
+		elseif section == "Checks" then fields ..= checks
+		elseif section == "Code" and needPaths then fields ..= paths end
+		local pr = read(ref, "Pull", fields)
+		pr.ref, pr.jobs, pr.checks, pr.threads = ref, {}, {}, {}
+		pr.threadCount, pr.commentCount = pr.reviewThreads.totalCount, pr.comments.totalCount
+		pr.index = index(ref.url .. "/" .. pr.headRefOid .. "/" .. pr.baseRefOid, false)
+		pr.threadsReady = pr.threadCount == 0
+		if threads then addThreads(pr, nil, pr.reviewThreads) end
+		if pr.files then addPaths(pr.index, nil, pr.files) end
+		if pr.changedFiles == 0 then pr.index.complete = true end
+		if section == "Checks" then addChecks(pr, nil, pr) pr.commits = nil end
+		if section == "Discussion" then addDiscussion(pr, pr) end
+		pr.reviewThreads, pr.comments, pr.reviews, pr.files = nil, nil, nil, nil
+		return pr
+	end)
+
+	api.cached = cached
+
+	function api.pull(ref, force, section, needPaths)
+		return pull(ref.url, force, ref, section, needPaths)
 	end
 
 	function api.annotations(ref, id, page)

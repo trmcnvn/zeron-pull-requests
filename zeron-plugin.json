@@ -20,23 +20,23 @@
   ],
   "signature": {
     "files": {
-      "README.md": "0d1ce7b77fd74c22f41825496f109f257f665228573654bbbf445d1df4ea9dd1",
+      "README.md": "7bf566fe25b6b4352cc9479af405d33b416dac8cc93a2ea6b4fcfe3e8a4be30a",
       "agent.luau": "115342493bc0abdf6b83c8ca4c5608378246eb18ebd180b5f276796f47338847",
-      "checks.luau": "82689fa3b695c2f88f98f9dcef0d6718f43938f792584e384a2592904bea7716",
-      "code.luau": "637048df517ff462f0441d793025b0d49af6bba1e20cbdb116012bc8a9dd25ce",
-      "github.luau": "a50ace227db362aca4e4b89d27e336af30081cd5c032a371ee1d0b0e1c9f193a",
+      "checks.luau": "f82a74c081c7ee4d894be1a1cf8bd9b0de472d2299e5a1f94e406d96a5b13530",
+      "code.luau": "1c8a5bfe0aad13510a0fb4c8ffb5ca2e49a146cd40ab6828a30edee45512f43a",
+      "github.luau": "f8895c8e1cf9ac72db9f56ff04df0c21fa43ff5f54247443e9266a3ca7c545d8",
       "inbox.luau": "4786e1b33fe4eab8e34936ea726ae849ccfdec7853a0ef8a09bc198fae4ec42e",
       "init.luau": "d6a2dafa6618daad6426bae02bdf79fba3daf0cd21f2e3a54f54678aea2c23db",
       "overview.luau": "375a108757b3eb4ab45fd4092c376fca255eb7c61ba2f4fdf72451413ff7a20f",
-      "page.luau": "2f128f445997e62969b0311d7d2075431b38a208ff5d917eb7ddcf9964683e16",
+      "page.luau": "68ef1b4c36c761be84392b8de937fbe820d428de0f1bcdaa9b7850d38d83e5a2",
       "review.luau": "0cfb31134aec6051f02ffd091336c9f9a563f8c52974f5e10c2210241aaed57f",
-      "session.luau": "61c7076d6df19c3adf78fbf43322dc264d87dbc4060fa59b8cbfc5de3c316deb",
-      "threads.luau": "b1965bcaec19286be681816b2385036f8d1344316a73dd651430441f2586dc87",
-      "ui.luau": "16ae05744446c31db6f4ef9b4e4f0bd67a76538aed9ca052cf0199f52cce8214",
+      "session.luau": "16e876b7d99a80df1e35acf065988c905075de4f3c16a255e061a0f3f430c5b1",
+      "threads.luau": "0e423a366e2de553ef0f3d55e0e29d36ec049dc777a67ced43dfb7b098d95572",
+      "ui.luau": "1a49b3ced1ada7d70cb67ea038960d92ee97d50b9fea7b53254fff4c6af2a333",
       "zeron.luau": "66b8049da842b0dcd38bedd461c74ae3aa0863249032a1246a4086fea44d6185"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "wPdUdMBsg4GvK5Hxx60NxzRqsCQoQXqFBLr7Thgj0sNTkjYRJEXwq7sLOHhtYmc2v4_l0C-jfrqK605SdpMdAQ"
+    "sig": "cwWOKB9kYI4c80oWHapYljmm_bVB4AUhotwez83YuJAvyfE8TsGhBw6PkwfB15qbE0AsWGCd19qz76UaEXOaBg"
   },
   "tools": [
     {

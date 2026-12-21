@@ -1,19 +1,30 @@
 # PR Review
 
-Open **PR Review** from the Zeron sidebar or the details panel of a chat. The panel uses the chat's pull request when it can. Paste a GitHub PR link, `owner/repo#number`, or `owner/repo` in the inbox. GitHub CLI must be signed in on this device.
+Sign in to the GitHub CLI on this device. Open **PR Review** from the Zeron sidebar or a chat’s details panel. Paste a GitHub PR link, `owner/repo#number` or `owner/repo` in the inbox. The chat panel uses its linked PR when available.
 
-A Zeron agent can open a PR in the current chat panel with `pr_review__open_pull_request`. It accepts the same PR links, including links to files, checks and review threads.
+## Read a pull request
 
-- **Code** shows a unified or split diff. Hover over a line and click **+** to save a local draft. Select a thread to read it beside the diff or inline in a narrow panel. Use the document icon to select plain patch text.
-- **Comments** shows open, resolved and outdated threads. **Discussion** shows general comments and reviews. Reply, resolve and reopen actions change GitHub immediately.
-- **Checks** shows failures first. Select a check to see its annotations, workflow steps and durations. Select **Show log** to request the last 100 lines from GitHub Actions.
-- **Review** lets you select draft comments, add a summary and preview the result. If you submit only inline comments, the preview includes a short default summary. **Post review on GitHub** sends it under your GitHub CLI account. A changed head or base stops the post. You can still read drafts for the previous diff.
+- **Overview** shows the description and one merge status badge.
+- **Code** uses Zeron’s file tree for changed files. On a narrow panel, select **Show file tree**. Choose **Split** on a wide panel to compare both sides. Use the document icon to select patch text.
+- **Comments** groups replies under the original comment. Expand a thread for code context. **Show in code** jumps to the current location. **Discussion** shows general comments and reviews. Reply, resolve and reopen actions update GitHub immediately.
+- **Checks** groups jobs by workflow. Select a job, then expand a completed GitHub Actions step to read its log. Open annotations separately. For other providers, follow the check link.
+
+The sidebar restores your last view when you return from a chat. In memory, the inbox stays fresh for five minutes and a PR for two minutes. Refresh checks GitHub immediately. The file index uses both commit IDs and stays cached for ten minutes. Code loads names in pages of 100 and fetches one patch at a time. It keeps up to 16 recent patches per index. Threads fetch messages when expanded on screen.
+
+## Leave comments
+
+Select **+** beside a line or drag **+** across lines in the same diff hunk. You can also click a line and Shift-click the last line.
+
+- **Comment on GitHub** sends that comment immediately.
+- **Start review** or **Add to review** saves a draft in Zeron. Open **Pending** from Code or Comments to edit drafts and select a decision. With no drafts, use **Comments → Drafts** for a summary or decision.
+
+Choose **Preview review**, then **Post review on GitHub**. A changed head or base stops the post. You can read drafts for the previous diff. Drafts and viewed files use Zeron’s local plugin store.
 
 ## Review with Zeron
 
-Select a model or use your Zeron default, edit the prompt and start a chat. The selected agent receives the PR URL and commit IDs with instructions to read the PR and keep GitHub unchanged.
+Select **Review**. Edit the prompt, choose a destination and use the default model or open Zeron’s model picker. Send to start a chat with the PR link and both commit IDs. Add any attachments in that chat.
 
-- **Zeron only** keeps the results in the chat. This is the default. The model provider still processes the review.
-- **GitHub review** asks the agent to return draft comments through `pr_review__draft_review`. Use **Resume review** or open **PR Review** from the review chat. Edit and select findings, preview them and post when ready. Only the matching review chat can return findings for the requested head. The tool cannot publish.
+- **Zeron only** keeps findings in the chat. This is the default. The selected model provider processes the review.
+- **GitHub review** returns proposed inline comments to Zeron. Open **Resume review** or use **PR Review** in the review chat. Edit, select and preview findings before posting.
 
-Drafts and viewed files use Zeron's local plugin store. This plugin leaves the built-in GitHub integration and link handling unchanged.
+The chat tool `pr_review__open_pull_request` opens a PR in the current chat panel. Only the matching review chat can return drafts through `pr_review__draft_review`. That tool cannot publish. This plugin leaves the built-in GitHub integration and link handling unchanged.
