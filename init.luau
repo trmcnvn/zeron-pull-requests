@@ -25,7 +25,7 @@ Agent.register(zeron, storage)
 
 zeron.page {
 	id = "reviews",
-	title = "PR Review",
+	title = "Pull Requests",
 	icon = "pull-request",
 	build = function() return Page {} end,
 }
@@ -67,7 +67,7 @@ zeron.place {
 		end
 		local function title()
 			local ref = target()
-			return if ref then `PR Review · {ref.repo} #{ref.number}` else "PR Review"
+			return if ref then `Pull Requests · {ref.repo} #{ref.number}` else "Pull Requests"
 		end
 		local function open()
 			openTab(panel, target())

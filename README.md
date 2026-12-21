@@ -1,12 +1,12 @@
-# PR Review
+# Pull Requests
 
-Sign in to the GitHub CLI on this device. Open **PR Review** from the Zeron sidebar or a chat’s details panel. Paste a GitHub PR link, `owner/repo#number` or `owner/repo` in the inbox. The chat panel uses its linked PR when available.
+Sign in to the GitHub CLI on this device. Open **Pull Requests** from the Zeron sidebar or a chat’s details panel. Paste a GitHub PR link, `owner/repo#number` or `owner/repo` in the inbox. The chat panel uses its linked PR when available.
 
 ## Open links from a chat
 
-Click a GitHub pull request link to open **PR Review** beside the chat. Click the same link again to return to its tab. Links to changed files, checks and comments open their respective views. **Open on GitHub** and other web links follow your browser preference.
+Click a GitHub pull request link to open **Pull Requests** beside the chat. Click the same link again to return to its tab. Links to changed files, checks and comments open their respective views. **Open on GitHub** and other web links follow your browser preference.
 
-Zeron asks for `ui.replace` because the plugin wraps `@app/screens/shell/plugin_links`. The replacement runs with Zeron’s privileges. To restore the usual link behavior, turn off **Settings → Plugins → PR Review → Open pull request links in PR Review**. You can still use the sidebar and the chat panel.
+Zeron asks for `ui.replace` because the plugin wraps `@app/screens/shell/plugin_links`. The replacement runs with Zeron’s privileges. To restore the usual link behavior, turn off **Settings → Plugins → Pull Requests → Open GitHub PR links in Zeron**. You can still use the sidebar and the chat panel.
 
 ## Read a pull request
 
@@ -36,13 +36,13 @@ Select **+** beside a line or drag **+** across lines in the same diff hunk. You
 - **Comment on GitHub** sends that comment immediately. You can still comment on an unlocked PR with read access.
 - **Start review** or **Add to review** saves a draft in Zeron. Open **Pending** from Code or Activity to edit drafts and select a decision. With no drafts, use **Activity → Drafts** for a summary or decision.
 
-On an open PR with write access, choose **Preview review**, then **Post review on GitHub**. PR Review checks your access and both commits again before it posts. Without write access, use **Save draft** to keep notes in Zeron. You can read drafts for the previous diff. Drafts and viewed files use Zeron’s local plugin store.
+On an open PR with write access, choose **Preview review**, then **Post review on GitHub**. The plugin checks your access and both commits again before it posts. Without write access, use **Save draft** to keep notes in Zeron. You can read drafts for the previous diff. Drafts and viewed files use Zeron’s local plugin store.
 
 ## Review with Zeron
 
-Select **Review**. Edit the prompt and use the default model or open Zeron’s model picker. PR Review offers the GitHub destination only on open PRs where you have write access. Otherwise, reviews stay in Zeron. Send to start a chat with the PR link and both commit IDs. Add any attachments in that chat.
+Select **Review**. Edit the prompt and use the default model or open Zeron’s model picker. The plugin offers the GitHub destination only on open PRs where you have write access. Otherwise, reviews stay in Zeron. Send to start a chat with the PR link and both commit IDs. Add any attachments in that chat.
 
 - **Zeron only** keeps findings in the chat. This is the default. The selected model provider processes the review.
-- **GitHub review** returns proposed inline comments to Zeron. Open **Resume review** or use **PR Review** in the review chat. Edit, select and preview findings before posting.
+- **GitHub review** returns proposed inline comments to Zeron. Open **Resume review** or use **Pull Requests** in the review chat. Edit, select and preview findings before posting.
 
 The chat tool `pr_review__open_pull_request` opens a PR in the current chat panel. Only the matching review chat can return drafts through `pr_review__draft_review`. That tool cannot publish.

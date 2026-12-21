@@ -14,7 +14,7 @@ function M.tab(ref, review)
 	local target = if ref then ref.url .. ref.suffix else nil
 	return {
 		plugin = "pr-review", kind = "pr-review", icon = "pull-request",
-		title = if ref then `{ref.repo} #{ref.number}` else "PR Review",
+		title = if ref then `{ref.repo} #{ref.number}` else "Pull Requests",
 		data = { url = target, key = target or "inbox", review = review },
 	}
 end

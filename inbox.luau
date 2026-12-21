@@ -72,7 +72,7 @@ return function(s)
 		ui.column {
 			w_full = true, max_w = 1020, px = if s.narrow then "$space.3" else "$space.6",
 			pt = if s.narrow then "$space.3" else "$space.5", gap = "$space.4", shrink = 0,
-			U.row(U.title("PR Review"), if s.total then U.badge(tostring(s.total)) else nil, U.space(), U.action("refresh", "Refresh pull requests", refresh, "refresh-list", s.inboxBusy)),
+			U.row(U.title("Pull Requests"), if s.total then U.badge(tostring(s.total)) else nil, U.space(), U.action("refresh", "Refresh pull requests", refresh, "refresh-list", s.inboxBusy)),
 			ui.row {
 				w_full = true, gap = "$space.2", items = "center",
 				TextField { value = s.search, placeholder = if s.tiny then "PR link or owner/repo" else "Paste a PR link, owner/repo#123 or owner/repo", name = "Open pull request", size = "sm", grow = 1, clearable = true, on_commit = submit },
