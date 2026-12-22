@@ -2,7 +2,7 @@ local zeron = require("./zeron")("pr-review")
 local Github = require("./github")
 local PullLink = require("./pull_link")
 local Agent = require("./agent")
-local PanelHome = require("@ds/panel_home")
+local Badges = require("./badges")
 local Links = require("@ds/links")
 
 local storage = {
@@ -12,7 +12,8 @@ local storage = {
 	chat = function(id) return zeron.store("chat-" .. id, nil) end,
 	recent = zeron.store("last-review", nil),
 }
-local Page = require("./page")(zeron, Github.new(zeron), storage)
+local api = Github.new(zeron)
+local Page = require("./page")(zeron, api, storage)
 
 Links.opener = function(url)
 	if string.match(url, "^https?://") then zeron.open_url(url) end
@@ -52,27 +53,4 @@ zeron.tool {
 	end,
 }
 
-zeron.place {
-	at = "#panel-home-info",
-	after = function()
-		local panel = zeron.context("panel")
-		if not panel or not panel.session then return ui.div {} end
-		local session = panel.session
-		local chat = storage.chat(session)
-		local watched = zeron.github.watch_pr(session)
-		local function target()
-			local url = chat:get()
-			local pr = watched()
-			return Github.parse(url or (pr and pr.url) or "")
-		end
-		local function title()
-			local ref = target()
-			return if ref then `Pull Requests · {ref.repo} #{ref.number}` else "Pull Requests"
-		end
-		local function open()
-			openTab(panel, target())
-		end
-		return ui.column { w_full = true, pt = "$space.1",
-			PanelHome.Row { id = "panel-pr-review", icon = "pull-request", label = title, name = title, on_click = open } }
-	end,
-}
+Badges(zeron, api, storage, openTab)

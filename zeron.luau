@@ -174,7 +174,7 @@ return function(id: string): any
 	end
 
 	type Build = (props: any) -> Node
-	type Place = { at: string, before: Build?, after: Build?, replace: Build?, fill: boolean? }
+	type Place = { at: string, before: Build?, after: Build?, replace: Build?, fill: boolean?, shrink: number? }
 	local costs: { [string]: { builds: number, total: number, most: number } } = {}
 	local frame = { at = -1, ms = 0, most = 0 }
 	local telling = false
@@ -220,7 +220,7 @@ return function(id: string): any
 				spent(p.at, (os.clock() - started) * 1000)
 				building, capturing = was, was_capturing
 				if ok then
-					return ui.div { ref = here, w_full = p.fill, h_full = p.fill, node }
+					return ui.div { ref = here, shrink = p.shrink, w_full = p.fill, h_full = p.fill, node }
 				end
 				if type(node) == "table" and getmetatable(node) == NEED then
 					ui.invoke(`{prefix}.problem`, { need = node.need, at = p.at })

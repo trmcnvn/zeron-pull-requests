@@ -237,6 +237,64 @@ function M.new(zeron: any): any
 		return decode(run({ "api", "--hostname", "github.com", "--method", "POST", path, "--input", "-" }, body))
 	end
 
+	local badges = ui.state("pr-review.badges", {})
+	local retry = {}
+
+	local function remember(url, pr, checked)
+		local rollup = M.rollup(pr)
+		local state = string.lower(pr.state or "open")
+		badges:set_key(url, {
+			title = pr.title, state = if state == "open" and pr.isDraft then "draft" else state,
+			ci = rollup and M.status(rollup), checked = checked, expires = os.time() + 300,
+		})
+	end
+
+	function api.badge(url)
+		return badges:get()[url]
+	end
+
+	function api.fillBadges(visible)
+		local now, batch = os.time(), {}
+		for _, item in visible do
+			local url = item.ref.url
+			local wanted = batch[url]
+			if not wanted or item.details or (item.linked and not wanted.linked) then batch[url] = item end
+		end
+		for url, entry in badges:peek() do
+			local item = batch[url]
+			if entry.expires <= now then
+				if not item then badges:set_key(url, nil) end
+			elseif item and (not item.linked or entry.title) and (not item.details or entry.checked) then
+				batch[url] = nil
+			end
+		end
+		for url, at in retry do
+			if at > now then batch[url] = nil else retry[url] = nil end
+		end
+		local fields, keys = {}, {}
+		for url, item in batch do
+			local owner, name = string.match(item.ref.repo, "^([^/]+)/(.+)$")
+			local key = `p{#fields + 1}`
+			local select = if item.linked then "state isDraft title" else "isDraft"
+			if item.details then select ..= " commits(last:1) { nodes { commit { statusCheckRollup { state } } } }" end
+			table.insert(fields, `{key}: repository(owner:"{owner}",name:"{name}") \{ pullRequest(number:{item.ref.number}) \{ {select} \} \}`)
+			keys[key], retry[url] = url, now + 120
+		end
+		if #fields == 0 then return end
+		local ok, data = pcall(graphql, "query Badges { " .. table.concat(fields, " ") .. " }")
+		if not ok then return end
+		for key, url in keys do
+			local pr = data[key] and data[key].pullRequest
+			if pr then
+				retry[url] = nil
+				local current = badges:peek()[url]
+				if not current or current.expires <= now or not current.checked then
+					remember(url, pr, batch[url].details)
+				end
+			end
+		end
+	end
+
 	local inboxPage, _, clearInbox = memoize(300, 12, function(filter, after)
 		local result = graphql(inbox, { query = "is:pr is:open sort:updated-desc " .. filter, after = after }).search
 		return { items = result.nodes, total = result.issueCount, cursor = pageInfo(result) }
@@ -436,6 +494,7 @@ function M.new(zeron: any): any
 		if section == "Checks" then addChecks(pr, nil, pr) end
 		if section == "Activity" then addActivity(pr, nil, pr.timelineItems) end
 		pr.reviewThreads, pr.timelineItems, pr.files = nil, nil, nil
+		remember(ref.url, pr, true)
 		return pr
 	end)
 
@@ -521,6 +580,7 @@ function M.new(zeron: any): any
 			{ sha = pr.headRefOid, merge_method = method }))
 		if result.merged ~= true then error(result.message or "GitHub did not merge this pull request.", 0) end
 		pr.state = "MERGED"
+		remember(pr.ref.url, pr, true)
 		clearInbox()
 	end
 

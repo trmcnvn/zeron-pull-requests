@@ -31,16 +31,17 @@
   ],
   "signature": {
     "files": {
-      "README.md": "ce5e0afc4d27026f5216f44de69144f7a3fc8d1b518353fe9228c09ef5deaf37",
+      "README.md": "0b798520fa13bdd87b5346466619a48250aa6796216508aa61cfd60e7c06a943",
       "agent.luau": "e90fe378f309f1a275f1292e1f1608968224a6d267a2b5a68d793bfbfb97cce0",
       "assets/icons/claude-mark.svg": "3bb7e0ead26c7cef3be21b61e65e6ddc62a8958e0f4d0e1d940d9fe910b8e5d4",
       "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
+      "badges.luau": "06f9bfc41b017e0c56e82b7b035f7e473d020376534b2e0f12bafd20af9fb0c6",
       "checks.luau": "f82a74c081c7ee4d894be1a1cf8bd9b0de472d2299e5a1f94e406d96a5b13530",
       "code.luau": "44874f552cce278d8f8e7cb22afe47b0296c4115b2f05fbce9b308f046106f26",
-      "github.luau": "5477b8c7dd0de654ac535aab3c7f2b8dcaf26baa2b26cf67821e816d8b43bd65",
+      "github.luau": "717747a9cda16615d817ae6bbbf956a3b8b2bef2c4d18cf8eca5a8d92a3c3b13",
       "icon.svg": "11e7c38292e039c0e8b2138eb56d9a4d1c404908635d4e3168948ff79a2b2bc2",
       "inbox.luau": "00773faa6c00de3716d6e56bb04f254932d5a886b56c10930a86032fd8fb314a",
-      "init.luau": "52866d207f9927ccdd1a0ed071f70e1452a5cb2a1dff70224fbb1c1fce6d26fd",
+      "init.luau": "8fb59b39c5e403125181731bfce809c6cf0baa77712748660ef4cd25b73cbe4d",
       "merge.luau": "4c86d29751543c52421af6f961a292c96bc3f36c16f3f8d4a10a44f91d0c0388",
       "overview.luau": "1520d83411ef94a0de2c1db7efca0aaab909f175518887851b60dab917ae42e3",
       "page.luau": "7a64725862337e11e713ab79c77c0bcbd7f74035b3732f63e56caac144b2dc51",
@@ -50,10 +51,10 @@
       "session.luau": "604ce3177fed4710abd4fd320942c59c321049a356082656cc578a6d7d284e28",
       "threads.luau": "55f5eca378142ffe4247bc1d0ff5f9eb8545c7883c1158659772d0bd687cd610",
       "ui.luau": "ff5561e365e1ba2f22dfecb4e6447952e38091998e14c251ec76cf32e6713806",
-      "zeron.luau": "66b8049da842b0dcd38bedd461c74ae3aa0863249032a1246a4086fea44d6185"
+      "zeron.luau": "0c1b5764a851546b9a80f54434603872c7a54f64a2f858c7bbe1c313dace31a2"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "-pWDoGH8Wk-e9O65M9v5v9ICvtd9UwRqIYhcIMDWflgGv7DZA9AtA5JhDTuqBXOPftZ6mcHKo8rjBRTYpTz9CA"
+    "sig": "riUS3ATEL8cpOcL5TBRDsnOlqPZPBOEdn-HLdTMyrNkzYWrOngu1yGC3rtmzwLA864hyzxyjgTnH3sXwybTPAQ"
   },
   "tools": [
     {
@@ -129,5 +130,5 @@
       "@app/screens/shell/plugin_links"
     ]
   },
-  "version": "0.3.3"
+  "version": "0.3.4"
 }
