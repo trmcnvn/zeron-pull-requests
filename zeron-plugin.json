@@ -23,7 +23,7 @@
   "settings": [
     {
       "default": true,
-      "description": "Open GitHub pull requests beside the chat. Other links follow your browser setting.",
+      "description": "Open GitHub PR links in a Pull Requests tab. Other links follow your browser setting.",
       "id": "open_pr_links",
       "kind": "switch",
       "label": "Open GitHub PR links in Zeron"
@@ -31,7 +31,7 @@
   ],
   "signature": {
     "files": {
-      "README.md": "0b798520fa13bdd87b5346466619a48250aa6796216508aa61cfd60e7c06a943",
+      "README.md": "a9b6d3df0993d1cccde87479bbcf919c48def2dd9f9afbeed1ee678dbce98a9f",
       "agent.luau": "e90fe378f309f1a275f1292e1f1608968224a6d267a2b5a68d793bfbfb97cce0",
       "assets/icons/claude-mark.svg": "3bb7e0ead26c7cef3be21b61e65e6ddc62a8958e0f4d0e1d940d9fe910b8e5d4",
       "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
@@ -41,7 +41,7 @@
       "github.luau": "717747a9cda16615d817ae6bbbf956a3b8b2bef2c4d18cf8eca5a8d92a3c3b13",
       "icon.svg": "11e7c38292e039c0e8b2138eb56d9a4d1c404908635d4e3168948ff79a2b2bc2",
       "inbox.luau": "00773faa6c00de3716d6e56bb04f254932d5a886b56c10930a86032fd8fb314a",
-      "init.luau": "8fb59b39c5e403125181731bfce809c6cf0baa77712748660ef4cd25b73cbe4d",
+      "init.luau": "c4fadbc099231a9e585d7a156395c3806712df33809602da46639ffee251211b",
       "merge.luau": "4c86d29751543c52421af6f961a292c96bc3f36c16f3f8d4a10a44f91d0c0388",
       "overview.luau": "1520d83411ef94a0de2c1db7efca0aaab909f175518887851b60dab917ae42e3",
       "page.luau": "7a64725862337e11e713ab79c77c0bcbd7f74035b3732f63e56caac144b2dc51",
@@ -54,7 +54,7 @@
       "zeron.luau": "0c1b5764a851546b9a80f54434603872c7a54f64a2f858c7bbe1c313dace31a2"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "Bq5YZMyjMVAZVG-30_9vr8el8R3fQl84PFwo1qqb4EZQXel6SoW24blqc-ipxL_SpEzLvMvSdQwaLmmpnRpfBw"
+    "sig": "xibhr9HyMPh6Zo_GL6LazWOqOTgVhfVvo0uoI-0-mUSDQ5vFqD_FwI10cTqHbkanKIUfOSjhGwkb22j62tLjDg"
   },
   "tools": [
     {
@@ -130,5 +130,5 @@
       "@app/screens/shell/plugin_links"
     ]
   },
-  "version": "0.3.5"
+  "version": "0.3.6"
 }

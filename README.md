@@ -6,9 +6,9 @@ Sign in to the GitHub CLI on this device. Open **Pull Requests** from the Zeron 
 
 Select the PR number beside a chat in the sidebar, in the composer toolbar or in Git Changes to open the PR in that chat. Hover over the chat to see the PR title. The Details panel also shows the check status when available. A review chat uses its saved PR. Other chats follow the PR for their branch.
 
-## Open links from a chat
+## Open PR links
 
-Click a GitHub pull request link to open **Pull Requests** beside the chat. Click the same link again to return to its tab. Links to changed files, checks and comments open their respective views. **Open on GitHub** and other web links follow your browser preference.
+Click a GitHub pull request link in a chat, PR description or comment to open it in a **Pull Requests** tab. Click the same link again to return to its tab. Links to changed files, checks and comments open their respective views. **Open on GitHub** and other web links follow your browser preference.
 
 Zeron asks for `ui.replace` because the plugin wraps `@app/screens/shell/plugin_links`. The replacement runs with Zeron’s privileges. To restore the usual link behavior, turn off **Settings → Plugins → Pull Requests → Open GitHub PR links in Zeron**. You can still use the sidebar and the chat panel.
 

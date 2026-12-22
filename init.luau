@@ -14,9 +14,17 @@ local storage = {
 }
 local api = Github.new(zeron)
 local Page = require("./page")(zeron, api, storage)
+local openLinks = zeron.setting("open_pr_links")
+local pagePanel
 
 Links.opener = function(url)
-	if string.match(url, "^https?://") then zeron.open_url(url) end
+	local ref = openLinks:peek() and PullLink.parse(url)
+	local panel = ref and (zeron.context("panel") or pagePanel)
+	if panel then
+		panel.open_tab(PullLink.tab(ref))
+	elseif string.match(url, "^https?://") then
+		zeron.open_url(url)
+	end
 	return true
 end
 
@@ -28,7 +36,11 @@ zeron.page {
 	id = "reviews",
 	title = "Pull Requests",
 	icon = "pull-request",
-	build = function() return Page {} end,
+	build = function()
+		pagePanel = zeron.context("panel")
+		ui.on_cleanup(function() pagePanel = nil end)
+		return Page {}
+	end,
 }
 
 zeron.tab("pr-review", function(tab)
