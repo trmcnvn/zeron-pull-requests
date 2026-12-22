@@ -1,8 +1,9 @@
+local Badge = require("@ds/badge")
 local Github = require("./github")
 local U = require("./ui")
 
 local function status(pr)
-	if pr.state == "MERGED" then return U.badge("Merged", "success") end
+	if pr.state == "MERGED" then return Badge.PullRequest { state = "merged", size = "md" } end
 	if pr.state == "CLOSED" then return U.badge("Closed") end
 	if pr.isDraft then return U.badge("Draft") end
 	local rollup = Github.rollup(pr)
