@@ -307,12 +307,10 @@ return function(s)
 	if not item then return U.empty("No changes", "This pull request has no changed files.") end
 	local file = item.detail
 	local showTree = if s.narrow then s.treeOpen == true else not s.treeHidden
-	local side = if showTree then tree(s, item) else nil
-	if s.narrow and showTree then return side end
 	local split = s.split and not s.narrow and not s.raw
 	return ui.row { w_full = true, grow = 1, basis = 0, min_h = 0,
-		side,
-		ui.column { grow = 1, basis = 0, min_w = 0, h_full = true,
+		if showTree then tree(s, item) else nil,
+		if s.narrow and showTree then nil else ui.column { grow = 1, basis = 0, min_w = 0, h_full = true,
 			toolbar(s, file or item, showTree, split), U.line(),
 			if type(s.requests.anchors) == "string" then U.wait(s, "anchors", "Reading conversations", function() s.api.threads(pr) end) else nil,
 			if pr.moreThreads then U.more(s, "anchors", "Load more comment locations", function() s.api.threads(pr) end) else nil,

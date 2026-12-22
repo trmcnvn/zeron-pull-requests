@@ -37,7 +37,7 @@
       "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
       "badges.luau": "06f9bfc41b017e0c56e82b7b035f7e473d020376534b2e0f12bafd20af9fb0c6",
       "checks.luau": "f82a74c081c7ee4d894be1a1cf8bd9b0de472d2299e5a1f94e406d96a5b13530",
-      "code.luau": "44874f552cce278d8f8e7cb22afe47b0296c4115b2f05fbce9b308f046106f26",
+      "code.luau": "4dbd837014551300c644aba9511448a06726da4104be6b56050fd56808d52072",
       "github.luau": "717747a9cda16615d817ae6bbbf956a3b8b2bef2c4d18cf8eca5a8d92a3c3b13",
       "icon.svg": "11e7c38292e039c0e8b2138eb56d9a4d1c404908635d4e3168948ff79a2b2bc2",
       "inbox.luau": "00773faa6c00de3716d6e56bb04f254932d5a886b56c10930a86032fd8fb314a",
@@ -54,7 +54,7 @@
       "zeron.luau": "0c1b5764a851546b9a80f54434603872c7a54f64a2f858c7bbe1c313dace31a2"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "riUS3ATEL8cpOcL5TBRDsnOlqPZPBOEdn-HLdTMyrNkzYWrOngu1yGC3rtmzwLA864hyzxyjgTnH3sXwybTPAQ"
+    "sig": "Bq5YZMyjMVAZVG-30_9vr8el8R3fQl84PFwo1qqb4EZQXel6SoW24blqc-ipxL_SpEzLvMvSdQwaLmmpnRpfBw"
   },
   "tools": [
     {
@@ -130,5 +130,5 @@
       "@app/screens/shell/plugin_links"
     ]
   },
-  "version": "0.3.4"
+  "version": "0.3.5"
 }
