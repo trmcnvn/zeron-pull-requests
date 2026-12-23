@@ -138,7 +138,7 @@ return function(zeron, api, storage)
 		local inset = if props.tab then 0 else 38 - (ui.theme.get("zeron.inset.gap") or 4)
 		return ui.column {
 			id = "pr-review", absolute = true, top = -inset, bottom = 0, left = 0, right = 0,
-			min_w = 0, min_h = 0, selectable = false, on_resize = resize,
+			min_w = 0, min_h = 0, selectable = false, on_resize = resize, theme = U.accentTheme,
 			ui.presence(key, function()
 				local width = s.width:peek()
 				s.micro, s.tiny, s.narrow, s.wide, s.large = width < 380, width < 460, width < 720, width >= 936, width >= 1180

@@ -2,11 +2,21 @@ local original = require("@app-original/screens/shell/plugin_links")
 local boundary = require("@app/screens/shell/boundary")
 local route = require("@app/screens/shell/route")
 local Links = require("@ds/links")
+local Look = require("@ds/look")
 local PullLink = require("./pull_link")
 
 local settings = ui.shared("plugins.settings", {})
 local pages = ui.shared("plugins.pages", {})
 local external = false
+
+local accent = ui.shared("plugin.pr-review.accent", {})
+ui.effect(function()
+	local choice = Look.find(Look.accent:get())
+	accent:set({
+		color = if choice.preset then ui.theme.get(`zeron.accents.{choice.value}`) else nil,
+		throughout = Look.accented:get(),
+	})
+end)
 
 local function enabled()
 	for _, entry in settings:peek() do

@@ -4,6 +4,7 @@ local Icon = require("@ds/icon")
 local IconButton = require("@ds/icon_button").IconButton
 local ListRow = require("@ds/list_row").ListRow
 local Markdown = require("@ds/markdown")
+local Palettes = require("@ds/palettes")
 local People = require("@ds/people")
 local Text = require("@ds/text")
 local TextArea = require("@ds/text_area")
@@ -12,6 +13,22 @@ local Git = require("@ds/git")
 local Github = require("./github")
 
 local U = { railWidth = 264 }
+
+local accent = ui.shared("plugin.pr-review.accent", {})
+U.accentTheme = ui.computed(function()
+	local choice = accent:get()
+	local theme = {}
+	if choice.throughout == false then theme["zeron.accented.ink"] = "$text.primary" end
+	if choice.color then
+		local ink = Palettes.on(choice.color)
+		local tint = Palettes.on(ink)
+		theme["accent.text"] = ink
+		theme["accent.hover"] = Palettes.mix(choice.color, tint, 0.1)
+		theme["zeron.accent.active"] = Palettes.mix(choice.color, tint, 0.18)
+		theme["zeron.pr.merged"] = "$accent"
+	end
+	return if next(theme) then theme else nil
+end)
 
 function U.space()
 	return ui.div { grow = 1, min_w = 0 }

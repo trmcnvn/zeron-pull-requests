@@ -31,11 +31,11 @@
   ],
   "signature": {
     "files": {
-      "README.md": "a9b6d3df0993d1cccde87479bbcf919c48def2dd9f9afbeed1ee678dbce98a9f",
+      "README.md": "d125b070843e5b3c319a4a394321b2ce555a58d1fac9b6f28785564afac303fa",
       "agent.luau": "e90fe378f309f1a275f1292e1f1608968224a6d267a2b5a68d793bfbfb97cce0",
       "assets/icons/claude-mark.svg": "3bb7e0ead26c7cef3be21b61e65e6ddc62a8958e0f4d0e1d940d9fe910b8e5d4",
       "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
-      "badges.luau": "06f9bfc41b017e0c56e82b7b035f7e473d020376534b2e0f12bafd20af9fb0c6",
+      "badges.luau": "7c752c247f575a2a45038795b7a48c702e6f04933776f757100ef9401f2ec682",
       "checks.luau": "f82a74c081c7ee4d894be1a1cf8bd9b0de472d2299e5a1f94e406d96a5b13530",
       "code.luau": "4dbd837014551300c644aba9511448a06726da4104be6b56050fd56808d52072",
       "github.luau": "717747a9cda16615d817ae6bbbf956a3b8b2bef2c4d18cf8eca5a8d92a3c3b13",
@@ -44,17 +44,17 @@
       "init.luau": "c4fadbc099231a9e585d7a156395c3806712df33809602da46639ffee251211b",
       "merge.luau": "4c86d29751543c52421af6f961a292c96bc3f36c16f3f8d4a10a44f91d0c0388",
       "overview.luau": "1520d83411ef94a0de2c1db7efca0aaab909f175518887851b60dab917ae42e3",
-      "page.luau": "7a64725862337e11e713ab79c77c0bcbd7f74035b3732f63e56caac144b2dc51",
-      "plugin_links.luau": "7bfc99bca962c625c3b38d4acfa47926a4227350a6fc2bc46cbb8db1d21b7bc7",
+      "page.luau": "3a7869e77d0c4df4d5516faca8db7f29d81f6ef016f66cf1fccce8079feb68a2",
+      "plugin_links.luau": "3782b7bbd0e96e38f1adc93a6f2d516f2ee7d3213b5bac74138505e46e372fd9",
       "pull_link.luau": "f7e12192bf24d78ef949fab7c8a5f924ed792eed36ca486dba7a2e7ced3c881b",
       "review.luau": "ffb1dafb8aeedce5b515e4b9b938d7a1d96fec8a96a907f64e0cbcca24249ddf",
       "session.luau": "604ce3177fed4710abd4fd320942c59c321049a356082656cc578a6d7d284e28",
-      "threads.luau": "55f5eca378142ffe4247bc1d0ff5f9eb8545c7883c1158659772d0bd687cd610",
-      "ui.luau": "ff5561e365e1ba2f22dfecb4e6447952e38091998e14c251ec76cf32e6713806",
+      "threads.luau": "b8e63704dfd45717bdc5eaa7cac6c859feb1dd7ba6de5ce25c0fcb7997ebdeb5",
+      "ui.luau": "c1ab2e6704c5abbdc0091a13a0ffe4b3052583d0dc9bcef3603cd8b4d863f7dd",
       "zeron.luau": "0c1b5764a851546b9a80f54434603872c7a54f64a2f858c7bbe1c313dace31a2"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "xibhr9HyMPh6Zo_GL6LazWOqOTgVhfVvo0uoI-0-mUSDQ5vFqD_FwI10cTqHbkanKIUfOSjhGwkb22j62tLjDg"
+    "sig": "EeQQ0jHjMywATFhmqkqPfuCFwGfYpGzWLiUVoqDf5nnmI9yE5Lf6xlQzjxrUj4q3eWw1mkdDPU7b6JCdVgnFDA"
   },
   "tools": [
     {
@@ -130,5 +130,5 @@
       "@app/screens/shell/plugin_links"
     ]
   },
-  "version": "0.3.6"
+  "version": "0.3.7"
 }

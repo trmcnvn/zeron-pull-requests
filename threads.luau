@@ -1,5 +1,6 @@
 local Git = require("@ds/git")
 local Button = require("@ds/button")
+local Look = require("@ds/look")
 local People = require("@ds/people")
 local Select = require("@ds/select")
 local Tabs = require("@ds/tabs")
@@ -97,7 +98,7 @@ local function revision(s, commit)
 	return Button {
 		tone = "ghost", size = "xs", label = label, tooltip = label,
 		on_click = function() s.zeron.open_url(commit.url) end,
-		ui.text { sha, font = "$font.mono", text_size = "$font.size.sm", color = "$accent" },
+		ui.text { sha, font = "$font.mono", text_size = "$font.size.sm", color = Look.accented_ink("$text.primary") },
 	}
 end
 

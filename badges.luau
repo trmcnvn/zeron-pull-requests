@@ -2,6 +2,7 @@ local Badge = require("@ds/badge")
 local PanelHome = require("@ds/panel_home")
 local Github = require("./github")
 local Control = require("@ds/control")
+local U = require("./ui")
 
 local checks = {
 	passed = { label = "Passing", icon = "check-circle", kind = "passing" },
@@ -22,7 +23,7 @@ end
 local function button(pr, open, sidebar)
 	local hovered = ui.use_state(false)
 	return ui.row {
-		shrink = 0, pointer_events = "auto", cursor = "pointer", role = "link", focusable = true, focus = Control.ring,
+		theme = U.accentTheme, shrink = 0, pointer_events = "auto", cursor = "pointer", role = "link", focusable = true, focus = Control.ring,
 		label = `Open {pr.ref.repo} #{pr.ref.number}, {pr.state}, {pr.title}`,
 		on_hover = function(inside) hovered:set(inside) end,
 		on_click = open,
@@ -38,7 +39,7 @@ end
 
 local function card(pr)
 	return ui.row {
-		w_full = true, items = "center", gap = "$space.2",
+		w_full = true, items = "center", gap = "$space.2", theme = U.accentTheme,
 		ui.div { w = 12, shrink = 0 },
 		ui.text { pr.title, literal = true, grow = 1, min_w = 0, truncate = true,
 			text_size = "$font.size.xs", color = "$text.secondary" },
@@ -55,7 +56,7 @@ local function details(pr, open)
 		name = if pr then `Open {name}, {pr.state}, {title}` else name,
 		tooltip = if pr then name else nil,
 		trail = if pr then ui.row {
-			shrink = 0, gap = "$space.1", items = "center",
+			shrink = 0, gap = "$space.1", items = "center", theme = U.accentTheme,
 			if ci then Badge.Badge {
 				ci.label, label = `Checks {ci.kind}`, color = `$zeron.checks.{ci.kind}`, icon = ci.icon, size = "md",
 			} else nil,
