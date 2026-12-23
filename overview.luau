@@ -10,9 +10,21 @@ local function status(pr)
 	local checks = rollup and Github.status(rollup)
 	if checks == "failed" then return U.badge("Checks failed", "danger", "close-circle") end
 	if pr.mergeable == "CONFLICTING" or pr.mergeStateStatus == "DIRTY" then return U.badge("Merge conflicts", "danger") end
-	if pr.mergeStateStatus == "BLOCKED" or pr.mergeStateStatus == "BEHIND" or pr.reviewDecision == "CHANGES_REQUESTED"
-		or pr.reviewDecision == "REVIEW_REQUIRED" then return U.badge("Blocked", "warning") end
+	if pr.isInMergeQueue then return U.badge("In merge queue", "info") end
+	if pr.mergeStateStatus == "BEHIND" then return U.badge("Branch behind", "warning") end
+	if pr.reviewDecision == "CHANGES_REQUESTED" then return U.badge("Changes requested", "warning") end
+	if pr.reviewDecision == "REVIEW_REQUIRED" then return U.badge("Review required", "warning") end
 	if checks == "running" then return U.badge("Checks running", "warning", "clock-circle") end
+	if pr.mergeStateStatus == "BLOCKED" then
+		if pr.isMergeQueueEnabled then return U.badge("Merge queue required", "warning") end
+		if Github.adminMergeAvailable(pr) then
+			return Badge.Badge {
+				"Merge available on GitHub", size = "md", tone = "info",
+				tooltip = "GitHub’s API reports a block. Your account can merge as an admin. Check the requirements on GitHub.",
+			}
+		end
+		return U.badge("Merge blocked by GitHub", "warning")
+	end
 	if pr.mergeStateStatus == "CLEAN" then return U.badge("Ready to merge", "success", "check-circle") end
 	return U.badge("Merge status unknown")
 end

@@ -28,13 +28,15 @@ local checkSummary = [[
 commits(last:1) { nodes { commit { statusCheckRollup { state contexts { totalCount } } } } }
 ]]
 
-local description = [[
-body author { login } mergeable mergeStateStatus reviewDecision headRefName baseRefName
+local mergeState = [[
+headRefName baseRefName mergeable mergeStateStatus reviewDecision viewerCanMergeAsAdmin
+isInMergeQueue isMergeQueueEnabled
 ]]
 
-local mergeInfo = access .. [[
-headRefName baseRefName mergeable mergeStateStatus reviewDecision
-isInMergeQueue isMergeQueueEnabled canBeRebased
+local description = mergeState .. "body author { login }"
+
+local mergeInfo = access .. mergeState .. [[
+canBeRebased
 repository { viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }
 ]]
 
@@ -145,6 +147,10 @@ end
 
 function M.canMerge(pr)
 	return pr.state == "OPEN" and pr.isDraft == false and writer(permission(pr))
+end
+
+function M.adminMergeAvailable(pr)
+	return pr.viewerCanMergeAsAdmin and pr.mergeable == "MERGEABLE" and M.canMerge(pr)
 end
 
 function M.canReview(pr)
@@ -554,6 +560,9 @@ function M.new(zeron: any): any
 		if status == "BLOCKED" then
 			if current.reviewDecision == "REVIEW_REQUIRED" then error("This pull request needs approval.", 0) end
 			if current.reviewDecision == "CHANGES_REQUESTED" then error("A reviewer requested changes.", 0) end
+			if M.adminMergeAvailable(current) then
+				error("GitHub’s API reports a block. Your account can merge on GitHub. Check the requirements there before merging.", 0)
+			end
 			error("GitHub has blocked this merge. Check the branch requirements.", 0)
 		end
 		if current.mergeable ~= "MERGEABLE" or status == "UNKNOWN" then
