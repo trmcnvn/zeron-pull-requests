@@ -16,6 +16,8 @@ Zeron asks for `ui.replace` because the plugin wraps `@app/screens/shell/plugin_
 
 ## Read a pull request
 
+Click the PR number in the header to copy the digits. Use **Copy PR link** beside **Open on GitHub** to copy the PR URL from any tab. These actions use Zeron’s clipboard permission.
+
 - **Overview** shows the description and one merge status badge. **Merge available on GitHub** means the API reports a block and says you can merge as an admin. Check GitHub’s requirements before merging. The plugin never overrides a block.
 - **Code** expands the selected file’s parent folders in Zeron’s file tree. On a narrow panel, select **Show file tree**. Choose **Split** on a wide panel to compare both sides. Use the document icon to select patch text.
 - **Activity** opens on **Timeline**. It shows commits, force-pushes, general comments, reviews and file discussions together. The tab count is GitHub’s comment count. Select **All threads** to see only code conversations or **Show in code** to jump to the diff. Reply, resolve and reopen actions update GitHub immediately.

@@ -13,6 +13,7 @@
     "ui.add",
     "navigate",
     "links.open",
+    "clipboard",
     "models.read",
     "github",
     "commands",
@@ -31,7 +32,7 @@
   ],
   "signature": {
     "files": {
-      "README.md": "4add4e54bec4e5319d1493ac9b5b70d2cb5e4ed9ee89852a883b1e47f8031078",
+      "README.md": "e0ce8dae444233162895aca189afa190376be0f92f0564bb3e6322f3a644774c",
       "agent.luau": "e90fe378f309f1a275f1292e1f1608968224a6d267a2b5a68d793bfbfb97cce0",
       "assets/icons/claude-mark.svg": "3bb7e0ead26c7cef3be21b61e65e6ddc62a8958e0f4d0e1d940d9fe910b8e5d4",
       "assets/icons/openai-mark.svg": "e5614b86fb494d070ca24aebfd5ad373a7250eea11704ed1f3147567998d5182",
@@ -44,7 +45,7 @@
       "init.luau": "c4fadbc099231a9e585d7a156395c3806712df33809602da46639ffee251211b",
       "merge.luau": "4c86d29751543c52421af6f961a292c96bc3f36c16f3f8d4a10a44f91d0c0388",
       "overview.luau": "28e7626adf8c505cbc42a8b8064704e31d11f26364cda5b65fc7417643831e51",
-      "page.luau": "3a7869e77d0c4df4d5516faca8db7f29d81f6ef016f66cf1fccce8079feb68a2",
+      "page.luau": "b27cb2e45cad6894a96c1fd5165447b84aa3285102d1229931542e8cd6294407",
       "plugin_links.luau": "3782b7bbd0e96e38f1adc93a6f2d516f2ee7d3213b5bac74138505e46e372fd9",
       "pull_link.luau": "f7e12192bf24d78ef949fab7c8a5f924ed792eed36ca486dba7a2e7ced3c881b",
       "review.luau": "ffb1dafb8aeedce5b515e4b9b938d7a1d96fec8a96a907f64e0cbcca24249ddf",
@@ -54,7 +55,7 @@
       "zeron.luau": "0c1b5764a851546b9a80f54434603872c7a54f64a2f858c7bbe1c313dace31a2"
     },
     "key": "vPC-qSgPyHLB-Tbi5BLSbhryAFX5eS3vfTbUngIQ_wI",
-    "sig": "Cbki05ApBSWsIk0r5WD8dQp0m9lR3xFsMHzRTl7Uzg38SazFC4ACrzyKit6ZtNIo1zM7c75skwnGw5I2_XGnDQ"
+    "sig": "H3jEs4_dYCWZkIamb_3XT3ibbq25nwntwR52oFdPUkY3h4R8eIFsWIG0NSSokeMkkb7hTEjrX-lT3NajbOxcAw"
   },
   "tools": [
     {
@@ -130,5 +131,5 @@
       "@app/screens/shell/plugin_links"
     ]
   },
-  "version": "0.3.7"
+  "version": "0.3.8"
 }

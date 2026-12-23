@@ -3,6 +3,7 @@ local Github = require("./github")
 local Tabs = require("@ds/tabs")
 local Select = require("@ds/select")
 local Button = require("@ds/button")
+local Text = require("@ds/text")
 local Status = require("@ds/status")
 local U = require("./ui")
 local Inbox = require("./inbox")
@@ -47,12 +48,28 @@ local function header(s)
 		if s.section ~= value then s.go(value) end
 	end
 	local function home() s.back() end
+	local function copyNumber()
+		ui.clipboard.write(tostring(pr.number))
+		s.zeron.toast("PR number copied")
+	end
+	local function copyLink()
+		ui.clipboard.write(pr.url)
+		s.zeron.toast("PR link copied")
+	end
 	return ui.column {
 		w_full = true, shrink = 0, gap = "$space.2", pt = "$space.2", px = if s.narrow then "$space.2" else "$space.4",
 		ui.row {
 			w_full = true, items = "center", gap = "$space.2",
 			if not s.tab or not (s.tab.data and s.tab.data.url) then U.action("arrow-left", "All pull requests", home, "back-inbox", s.busy) else nil,
-			U.ell(if s.narrow or s.section == "Overview" then `{pr.ref.repo} #{pr.number}` else `{pr.ref.repo}  /  #{pr.number}   {pr.title}`, true),
+			ui.row {
+				items = "center", grow = 1, basis = 0, min_w = 0, gap = "$space.1",
+				Text { pr.ref.repo, truncate = true, shrink = 1, min_w = 0, weight = "$font.weight.medium" },
+				Button {
+					id = "copy-pr-number", tone = "ghost", size = "xs", shrink = 0,
+					label = `Copy PR number {pr.number}`, tooltip = "Copy PR number", on_click = copyNumber, `#{pr.number}`,
+				},
+				if not s.narrow and s.section ~= "Overview" then U.ell(pr.title, true) else nil,
+			},
 			review, merge,
 		},
 		ui.row {
@@ -64,6 +81,7 @@ local function header(s)
 			if s.loading then ui.div { role = "status", label = "Refreshing pull request", w = ui.theme.get("zeron.icon_button.sm"), items = "center", justify = "center",
 				Status.Spinner { size = 16, ink = "$accent" } }
 			else U.action("refresh", "Refresh pull request", function() s.open(pr.ref, true) end, "refresh-pr", s.busy),
+			U.action("copy", "Copy PR link", copyLink, "copy-pr-link"),
 			U.action("arrow-up-right", "Open on GitHub", function() s.zeron.open_url(pr.url) end, "open-github"),
 		},
 	}
@@ -112,7 +130,7 @@ return function(zeron, api, storage)
 		local merge = Merge(s)
 		ui.after(0, s.start)
 		local function bucket(width)
-			return if width < 380 then 1 elseif width < 460 then 2 elseif width < 720 then 3 elseif width < 936 then 4 elseif width < 1180 then 5 else 6
+			return if width < 410 then 1 elseif width < 460 then 2 elseif width < 720 then 3 elseif width < 936 then 4 elseif width < 1180 then 5 else 6
 		end
 		local function key()
 			local size = bucket(s.width:get())
@@ -141,7 +159,7 @@ return function(zeron, api, storage)
 			min_w = 0, min_h = 0, selectable = false, on_resize = resize, theme = U.accentTheme,
 			ui.presence(key, function()
 				local width = s.width:peek()
-				s.micro, s.tiny, s.narrow, s.wide, s.large = width < 380, width < 460, width < 720, width >= 936, width >= 1180
+				s.micro, s.tiny, s.narrow, s.wide, s.large = width < 410, width < 460, width < 720, width >= 936, width >= 1180
 				return Body { session = s }
 			end, { w_full = true, h_full = true, min_h = 0 }),
 			merge,
